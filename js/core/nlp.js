@@ -111,7 +111,7 @@ export function parseLine(line, ctx) {
   const hm = (h, m) => (h >= 0 && h < 24 ? `${pad(h)}:${pad(m || 0)}` : null);
   cut(/\b(\d{1,2})(?:[h:g](\d{2})?)?\s*(?:-|den|toi)\s*(\d{1,2})[h:g](\d{2})?\b/, m => { start_time = hm(+m[1], +m[2]); end_time = hm(+m[3], +m[4]); });
   if (!start_time) cut(/\b(\d{1,2})[h:g](\d{2})?\b/, m => { start_time = hm(+m[1], +m[2]); });
-  if (start_time && end_time && end_time <= start_time) end_time = null;
+  if (start_time && end_time && end_time === start_time) end_time = null;  // nhỏ hơn = qua đêm (vd. 20h-2h)
 
   // --- tiền (cọc riêng) ---
   const moneys = [];

@@ -77,6 +77,9 @@ export async function settingsView(root, params) {
           <div class="row wrap mt-xs"><button class="btn sm sage" data-gimp="save">Lưu và lấy lịch ngay</button><button class="btn sm ghost danger" data-gimp="off">Tắt lấy lịch về</button></div>`
         : `<div class="row wrap mt-xs"><button class="btn sm sage" data-gimp="on"${canRead ? '' : ' disabled'}>Bật lấy lịch về</button></div>`}
 
+        ${settings.gcal_import && canRead ? `<p class="small ${google.calendarWriteGranted() ? 'sage-fg' : 'muted'} mt-xs">${google.calendarWriteGranted()
+          ? '✓ Khi bấm "Xóa show" với show lấy từ lịch của bạn, app có thể xóa luôn sự kiện gốc (app sẽ hỏi trước). Nút "Không phải show" không xóa sự kiện.'
+          : 'Xóa show lấy từ lịch của bạn thì sự kiện gốc trên Google Calendar vẫn còn. Muốn app xóa luôn: đăng xuất, đăng nhập lại và tick ô cho phép sửa sự kiện trên lịch bạn sở hữu.'}</p>` : ''}
         <h3 class="mt">Đưa lịch làm việc lên Google Calendar</h3>
         <p class="small muted">Show tạo trong app được đưa lên một lịch riêng tên <b>Lịch làm việc freelance</b>, để xem cùng lịch cá nhân và nhận nhắc việc trên điện thoại. Show lấy từ Google Calendar thì đã có sẵn trên lịch của bạn nên không đưa lên lần nữa.</p>
         ${!google.calendarGranted() ? `<div class="notice warn mt-xs">Lần đăng nhập này chưa có quyền tạo lịch. Đăng xuất Google, đăng nhập lại và tick ô cho phép <b>Lịch</b>.</div>` : ''}

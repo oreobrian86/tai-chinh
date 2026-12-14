@@ -152,7 +152,20 @@ export class Api {
     on('POST', '/api/jobs', W((c, tx, db) => sv.createJob(tx, db, c.body, c.today)), S.Job);
     on('GET', '/api/jobs/{id}', R((c, db) => sv.getJob(db, c.p.id, c.today)));
     on('PATCH', '/api/jobs/{id}', W((c, tx, db) => sv.updateJob(tx, db, c.p.id, c.body, c.today)), S.JobPatch);
-    on('DELETE', '/api/jobs/{id}', W((c, tx, db) => { sv.deleteJob(tx, db, c.p.id); return { ok: true }; }));
+    on('DELETE', '/api/jobs/{id}', async c => {
+      const src = (await this.read()).get('jobs', c.p.id)?.gcal_src || null;
+      await this.write((tx, db) => sv.deleteJob(tx, db, c.p.id));
+      const out = { ok: true };
+      // ?gcal=1: xóa luôn sự kiện gốc trên Google Calendar (show lấy từ lịch của bạn). Show đã xóa trong app dù bước này lỗi.
+      if (c.q.gcal === '1' && src && !src.startsWith('tasks:')) {
+        try {
+          if (!this.calendar) throw new AppError(409, 'gcal_off', 'Chưa kết nối Google Calendar.');
+          await this.calendar.deleteSourceEvent(src);
+          out.gcal_deleted = true;
+        } catch (e) { out.gcal_error = e.message; }
+      }
+      return out;
+    });
     on('POST', '/api/jobs/{id}/payments', W((c, tx, db) => sv.addPayment(tx, db, c.p.id, c.body, c.today)), S.Payment);
     on('POST', '/api/jobs/{id}/cancel', W((c, tx, db) => sv.cancelJob(tx, db, c.p.id, c.body, c.today)), S.Cancel);
     on('GET', '/api/receivables', R((c, db) => rp.receivablesReport(db, c.today)));

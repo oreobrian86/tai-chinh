@@ -4,7 +4,7 @@ import { openPaymentForm, openReconcile } from '../forms.js';
 import { stageLabel } from '../core/stages.js';
 import { hm, openTimer, TIME_KINDS } from '../timer.js';
 import { empty } from '../ui.js';
-import { addDays, daysBetween, dm, h, money, monthShort, niceDate, privacy, SESSION_KINDS, short, WORK_TYPES } from '../util.js';
+import { timeRange, addDays, daysBetween, dm, h, money, monthShort, niceDate, privacy, SESSION_KINDS, short, WORK_TYPES } from '../util.js';
 import { icon } from '../ui.js';
 
 const WINDOW = 60; // số ngày hiển thị trên thanh đường chạy tiền
@@ -89,7 +89,7 @@ export async function dashboardView(root) {
         <div class="panel-head"><h2>Lịch 2 tuần tới</h2><a class="btn sm ghost" href="#/calendar">Xem lịch</a></div>
         ${d.upcoming.length ? `<div class="list">${d.upcoming.map(s => `<a class="item" href="#/job/${h(s.job_id)}">
             <span class="ic">${s.kind === 'deadline' ? '⚑' : s.kind === 'edit' ? '✂️' : s.kind === 'photo' ? '📷' : '🎥'}</span>
-            <span><div class="t">${h(s.title)}</div><div class="s">${h(SESSION_KINDS[s.kind])}${s.start_time ? `, ${h(s.start_time)}–${h(s.end_time || '')}` : ''}${s.client_name ? `, ${h(s.client_name)}` : ''}</div></span>
+            <span><div class="t">${h(s.title)}</div><div class="s">${h(SESSION_KINDS[s.kind])}${s.start_time ? `, ${h(timeRange(s.start_time, s.end_time))}` : ''}${s.client_name ? `, ${h(s.client_name)}` : ''}</div></span>
             <span class="v small">${h(niceDate(s.date))}</span></a>`).join('')}</div>`
           : empty('🗓', 'Chưa có lịch làm việc sắp tới.')}
       </section>

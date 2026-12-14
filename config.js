@@ -11,4 +11,7 @@ export const CONFIG = {
   CALENDAR_READ_SCOPE: 'https://www.googleapis.com/auth/calendar.readonly',
   // Tùy chọn: CHỈ ĐỌC Việc cần làm (Google Tasks) có đặt ngày để lấy về thành show nháp.
   TASKS_READ_SCOPE: 'https://www.googleapis.com/auth/tasks.readonly',
+  // Tùy chọn: xóa sự kiện trên lịch CỦA BẠN khi bạn xóa show được lấy từ sự kiện đó (chỉ khi bạn bấm Xóa show và chọn xóa luôn).
+  // Phải thêm quyền này trong Google Cloud → Google Auth Platform → Data Access (xem README).
+  CALENDAR_WRITE_SCOPE: 'https://www.googleapis.com/auth/calendar.events.owned',
 };

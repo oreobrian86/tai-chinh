@@ -12,6 +12,7 @@ let waiting = null;
 let calendarOk = false;
 let calendarReadOk = false;
 let tasksReadOk = false;
+let calendarWriteOk = false;
 const KEY = 'g_session';
 
 function applyScopes(scope = '') {
@@ -19,6 +20,7 @@ function applyScopes(scope = '') {
   calendarOk = has(CONFIG.CALENDAR_SCOPE);
   calendarReadOk = has(CONFIG.CALENDAR_READ_SCOPE);
   tasksReadOk = has(CONFIG.TASKS_READ_SCOPE);
+  calendarWriteOk = has(CONFIG.CALENDAR_WRITE_SCOPE);
 }
 
 /** Mở lại sau khi bấm F5: dùng lại phiên còn hạn của tab này (còn ít nhất 3 phút). */
@@ -50,7 +52,7 @@ export async function init() {
   if (client) return;
   client = window.google.accounts.oauth2.initTokenClient({
     client_id: CONFIG.CLIENT_ID,
-    scope: [CONFIG.SCOPE, CONFIG.CALENDAR_SCOPE, CONFIG.CALENDAR_READ_SCOPE, CONFIG.TASKS_READ_SCOPE].filter(Boolean).join(' '),
+    scope: [CONFIG.SCOPE, CONFIG.CALENDAR_SCOPE, CONFIG.CALENDAR_READ_SCOPE, CONFIG.TASKS_READ_SCOPE, CONFIG.CALENDAR_WRITE_SCOPE].filter(Boolean).join(' '),
     include_granted_scopes: true,
     callback: resp => {
       const w = waiting; waiting = null;
@@ -60,7 +62,7 @@ export async function init() {
         return w.reject(new AppError(401, 'google_denied', 'Cần tick ô cho phép ứng dụng truy cập Google Drive.'));
       }
       const ok = s => !!s && window.google.accounts.oauth2.hasGrantedAllScopes(resp, s);
-      const scope = [CONFIG.SCOPE, CONFIG.CALENDAR_SCOPE, CONFIG.CALENDAR_READ_SCOPE, CONFIG.TASKS_READ_SCOPE].filter(ok).join(' ');
+      const scope = [CONFIG.SCOPE, CONFIG.CALENDAR_SCOPE, CONFIG.CALENDAR_READ_SCOPE, CONFIG.TASKS_READ_SCOPE, CONFIG.CALENDAR_WRITE_SCOPE].filter(ok).join(' ');
       applyScopes(scope);
       token = resp.access_token;
       expiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
@@ -98,6 +100,8 @@ export const calendarGranted = () => calendarOk;
 export const calendarReadGranted = () => calendarReadOk;
 /** Người dùng có cho phép app đọc Việc cần làm (Google Tasks) không. */
 export const tasksReadGranted = () => tasksReadOk;
+/** Người dùng có cho phép app xóa sự kiện trên lịch của họ (khi xóa show lấy từ sự kiện đó) không. */
+export const calendarWriteGranted = () => calendarWriteOk;
 
 export const minutesLeft = () => (token ? Math.max(0, Math.floor((expiresAt - Date.now()) / 60000)) : 0);
 

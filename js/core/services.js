@@ -332,11 +332,19 @@ export function deleteClient(tx, db, id) {
 // ---------- show ----------
 export const DEFAULT_SESSION_KIND = { video: 'shoot', video_edit: 'shoot', photo: 'photo', edit: 'edit', other: 'other' };
 
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+/** Khoảng phút trong ngày; ca qua đêm kéo dài sang ngày hôm sau (kết thúc > 1440). */
+const span = s => { const a = toMin(s.start_time), b = toMin(s.end_time); return [a, b <= a ? b + 1440 : b]; };
+
 function saveSessions(tx, db, jobId, sessions) {
   const keep = new Set();
   for (const s of sessions) {
-    if (s.start_time && s.end_time && s.end_time <= s.start_time) {
-      throw new AppError(422, 'bad_time', 'Giờ kết thúc phải sau giờ bắt đầu.', { sessions: 'Giờ không hợp lệ' });
+    // giờ kết thúc nhỏ hơn giờ bắt đầu = làm qua đêm, xong vào sáng hôm sau (vd. 20:00–02:00)
+    if (s.start_time && s.end_time && s.end_time === s.start_time) {
+      throw new AppError(422, 'bad_time', 'Giờ kết thúc trùng giờ bắt đầu.', { sessions: 'Giờ không hợp lệ', end_time: 'Trùng giờ bắt đầu' });
+    }
+    if (s.start_time && s.end_time && s.end_time < s.start_time && toMin(s.end_time) + 1440 - toMin(s.start_time) > 16 * 60) {
+      throw new AppError(422, 'bad_time', 'Giờ kết thúc sớm hơn giờ bắt đầu. Làm qua đêm thì tối đa 16 tiếng, kiểm tra lại giờ nhé.', { sessions: 'Giờ không hợp lệ', end_time: 'Kiểm tra lại giờ' });
     }
     const vals = { kind: s.kind, date: s.date, start_time: s.start_time ?? null, end_time: s.end_time ?? null,
       location: s.location ?? null, note: s.note ?? null };
@@ -360,7 +368,8 @@ export function sessionConflicts(db, { ids = null, start = null, end = null } = 
     if ((start && a.date < start) || (end && a.date > end)) continue;
     for (const b of ss) {
       if (a.id === b.id || a.date !== b.date) continue;
-      if (!(a.start_time < b.end_time && b.start_time < a.end_time)) continue;
+      const [as, ae] = span(a), [bs, be] = span(b);
+      if (!(as < be && bs < ae)) continue;
       const key = [a.id, b.id].sort().join('|');
       if (seen.has(key)) continue;
       seen.add(key);
@@ -478,7 +487,8 @@ export function calendarRange(db, start, end, today) {
 const minutes = (a, b) => {
   if (!a || !b) return 0;
   const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number);
-  return Math.max(0, h2 * 60 + m2 - (h1 * 60 + m1));
+  const d = h2 * 60 + m2 - (h1 * 60 + m1);
+  return d < 0 ? d + 1440 : d;  // qua đêm
 };
 
 export function workStats(db, start, end, today) {

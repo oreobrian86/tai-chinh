@@ -81,7 +81,8 @@ export const TIME_KINDS = { shoot: 'Quay', photo: 'Chụp', edit: 'Dựng', reto
 const sessMinutes = s => {
   if (!s.start_time || !s.end_time) return 0;
   const [h1, m1] = s.start_time.split(':').map(Number), [h2, m2] = s.end_time.split(':').map(Number);
-  return Math.max(0, h2 * 60 + m2 - h1 * 60 - m1);
+  const d = h2 * 60 + m2 - h1 * 60 - m1;
+  return d < 0 ? d + 1440 : d;  // qua đêm
 };
 
 /** Giờ làm của từng show: giờ bấm/nhập + giờ buổi quay, chụp trong lịch (nếu show đó chưa bấm giờ quay/chụp). */

@@ -144,6 +144,17 @@ Tiện ích chỉ chạy trên trang `https://oreobrian86.github.io/tai-chinh/`.
 
 Trên điện thoại không cài được tiện ích. Muốn chặn hẳn, bật **Chế độ tập trung** có sẵn của Android (Cài đặt → Sức khỏe kỹ thuật số và quyền kiểm soát của cha mẹ).
 
+### Xóa show thì xóa luôn sự kiện trên Google Calendar (tùy chọn)
+
+Show lấy từ sự kiện trên Google Calendar của bạn: khi bấm **Xóa show**, app hỏi có xóa luôn sự kiện gốc không. Nút **"Không phải show"** thì không bao giờ xóa sự kiện. Để app được xóa, cần thêm một quyền (một lần):
+
+1. Vào https://console.cloud.google.com, chọn đúng project của app.
+2. Menu **Google Auth Platform → Data Access** (Truy cập dữ liệu) → **Add or remove scopes**.
+3. Ô tìm kiếm gõ `calendar.events.owned`, tick dòng `.../auth/calendar.events.owned` ("View, create, change, and delete events on calendars you own") → **Update** → **Save**.
+4. Mở app, **đăng xuất Google rồi đăng nhập lại**, tick ô cho phép sửa sự kiện. Trên điện thoại cũng đăng nhập lại.
+
+Quyền này chỉ áp dụng cho lịch do bạn sở hữu, không đụng tới lịch người khác chia sẻ. Việc cần làm (Google Tasks) không bị xóa từ app.
+
 ## Thay đổi bản 14/12/2026
 
 - Sửa: cuối tháng "Có thể tiêu" không còn tính cả tiền nhà/wifi hạn đầu tháng sau.

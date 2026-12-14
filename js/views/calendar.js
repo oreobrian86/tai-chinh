@@ -2,7 +2,7 @@ import { del, get, post } from '../api.js';
 import { openJobForm } from '../forms.js';
 import { changed } from '../state.js';
 import { confirmDialog, empty, icon, sheet, toast, toastErr } from '../ui.js';
-import {
+import { timeRange,
   $, addDays, addMonths, dmy, h, iso, money, monthEnd, monthStart, niceDate, on, pad, parseISO, SESSION_KINDS, short, today,
 } from '../util.js';
 
@@ -63,7 +63,7 @@ export async function calendarView(root) {
           <button class="btn sm ghost icon-btn" data-addday="${d}" aria-label="Thêm show ngày này">${icon('plus')}</button></div>
         ${offs.has(d) ? '<p class="small faint">Ngày nghỉ</p>' : ''}
         ${ss.map(s => `<div class="ev ${s.kind} ${s.work_status === 'cancelled' ? 'cancelled' : ''}${s.draft ? ' draft' : ''}" data-job="${h(s.job_id)}" role="button" tabindex="0">
-          <b>${KIND_ICON[s.kind]} ${h(s.title)}</b><br>${s.start_time ? h(s.start_time + '–' + (s.end_time || '')) : 'Cả ngày'}${s.location ? '<br>' + h(s.location) : ''}
+          <b>${KIND_ICON[s.kind]} ${h(s.title)}</b><br>${s.start_time ? h(timeRange(s.start_time, s.end_time)) : 'Cả ngày'}${s.location ? '<br>' + h(s.location) : ''}
           ${conflictIds.has(s.id) ? '<br><b>Trùng giờ</b>' : ''}</div>`).join('')}</div>`);
     }
     body = `<div class="week">${cols.join('')}</div>`;
@@ -110,7 +110,7 @@ export async function calendarView(root) {
 const sessionItem = conflictIds => s => `<a class="item" href="#/job/${h(s.job_id)}">
   <span class="ic">${KIND_ICON[s.kind]}</span>
   <span><div class="t">${h(s.title)}${s.work_status === 'cancelled' ? ' (đã hủy)' : ''}</div>
-    <div class="s">${h(SESSION_KINDS[s.kind])}, ${s.start_time ? h(s.start_time + '–' + (s.end_time || '')) : 'cả ngày'}${s.location ? ', ' + h(s.location) : ''}${s.client_name ? ', ' + h(s.client_name) : ''}</div></span>
+    <div class="s">${h(SESSION_KINDS[s.kind])}, ${s.start_time ? h(timeRange(s.start_time, s.end_time)) : 'cả ngày'}${s.location ? ', ' + h(s.location) : ''}${s.client_name ? ', ' + h(s.client_name) : ''}</div></span>
   <span class="v small">${conflictIds.has(s.id) ? '<span class="chip danger">Trùng giờ</span>' : ''}${s.draft ? '<span class="chip amber">Nháp</span>' : s.kind !== 'deadline' ? `<small>${short(s.total_fee)}</small>` : ''}</span></a>`;
 
 function dayPanel(d, ss, off, conflictIds) {

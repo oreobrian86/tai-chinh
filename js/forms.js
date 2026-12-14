@@ -5,7 +5,7 @@ import { openManualLog, openTimer } from './timer.js';
 import { accountOptions, activeAccounts, changed, expenseCats, incomeCats, state } from './state.js';
 import { busy, field, formData, options, sheet, showErrors, toast, toastErr } from './ui.js';
 import {
-  $, $$, dmy, formatMoneyInput, h, money, on, parseMoney, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
+  $, $$, daysBetween, dmy, formatMoneyInput, h, money, on, parseMoney, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
 } from './util.js';
 
 const amountBlock = (value = '', label = 'Số tiền') => `
@@ -230,10 +230,12 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
       ${field('Hạn thanh toán', `<input class="input" type="date" name="due_date" value="${h(job?.due_date || '')}">`)}
     </div>
     <div class="single-session${multi ? ' hidden' : ''}">
+      ${field('Làm đến ngày (nếu làm nhiều ngày liền)', `<input class="input" type="date" name="end_date" value="" min="${h(job?.work_date || date || today())}">`, 'Ví dụ làm từ 25 đến 30: chọn 30 ở đây, app tạo đủ từng ngày trên lịch, cùng giờ và địa điểm.')}
       <div class="two">
         ${field('Giờ bắt đầu', `<input class="input" type="time" name="start_time" value="${h(pfirst.start_time || '')}">`)}
         ${field('Giờ kết thúc', `<input class="input" type="time" name="end_time" value="${h(pfirst.end_time || '')}">`)}
       </div>
+      <p class="small muted">Làm qua đêm (vd. 20:00 đến 02:00): cứ nhập giờ kết thúc nhỏ hơn, app hiểu là xong vào sáng hôm sau.</p>
       ${field('Địa điểm', `<input class="input" name="location" maxlength="300" value="${h(pre?.location || pfirst.location || '')}">`)}
     </div>
     <label class="check"><input type="checkbox" name="multi"${multi ? ' checked' : ''}> Nhiều ngày làm / nhiều công đoạn (quay, dựng, bàn giao…)</label>
@@ -292,6 +294,7 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
           }
         }
       });
+      form.work_date.addEventListener('change', () => { form.end_date.min = form.work_date.value; if (form.end_date.value && form.end_date.value < form.work_date.value) form.end_date.value = ''; });
       form.work_type.addEventListener('change', () => { if (form.stage) form.stage.innerHTML = stageOpts(form.work_type.value, form.stage.value); });
       // Quay + dựng: tự tách thành ngày quay và ngày dựng (mặc định hôm sau, sửa được)
       form.work_type.addEventListener('change', () => {
@@ -336,9 +339,15 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
         } else {
           body.location = d.location || null;
           const kindMap = { video: 'shoot', video_edit: 'shoot', photo: 'photo', edit: 'edit', other: 'other' };
-          if (job) sessions = [{ id: first.id, kind: first.kind || kindMap[d.work_type], date: d.work_date,
-            start_time: d.start_time || null, end_time: d.end_time || null, location: d.location || null }];
-          else { body.start_time = d.start_time || null; body.end_time = d.end_time || null; }
+          const days = d.end_date && d.end_date > d.work_date ? daysBetween(d.work_date, d.end_date) + 1 : 1;
+          if (days > 31) return showErrors(form, { fields: { end_date: 'Tối đa 31 ngày liền. Dài hơn thì tạo thêm show.' } });
+          if (d.end_date && d.end_date < d.work_date) return showErrors(form, { fields: { end_date: 'Phải sau ngày thực hiện' } });
+          const kind = (job && first.kind) || kindMap[d.work_type];
+          if (days > 1 || job) {
+            sessions = [];
+            for (let i = 0; i < days; i++) sessions.push({ ...(i === 0 && job && first.id ? { id: first.id } : {}), kind, date: addDaysStr(d.work_date, i),
+              start_time: d.start_time || null, end_time: d.end_time || null, location: d.location || null });
+          } else { body.start_time = d.start_time || null; body.end_time = d.end_time || null; }
         }
         if (sessions) body.sessions = sessions;
         if (!job) {
@@ -577,3 +586,5 @@ export function renderReconcile(el, { close } = {}) {
 }
 export const openReconcile = () => sheet('Chốt số dư', '', { onMount: (b, c) => renderReconcile(b, { close: c }) });
 export const openCostForm = (job, onDone) => sheet('Thêm chi phí cho show', '', { onMount: (b, c) => renderMoneyForm(b, { kind: 'expense', close: c, onDone, job }) });
+
+const addDaysStr = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); };

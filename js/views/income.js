@@ -1,10 +1,11 @@
 import { del, get, patch, post } from '../api.js';
 import { openCancelForm, openJobForm, openPaymentForm, openTxEditor } from '../forms.js';
 import { busy, confirmDialog, empty, field, icon, options, sheet, showErrors, toast, toastErr } from '../ui.js';
-import {
+import { timeRange,
   $, applyDynamic, daysBetween, dmy, h, JOB_STATUS, searchBox, money, monthEnd, monthStart, niceDate, on, payChip, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
 } from '../util.js';
 import { openCostForm, renderMoneyForm } from '../forms.js';
+import * as google from '../google.js';
 import { nextStage, stageFlow, stageLabel } from '../core/stages.js';
 import { bindRentalList, openRentalForm, rentalItem } from '../rentals.js';
 import { hm, openManualLog, openTimer, TIME_KINDS } from '../timer.js';
@@ -217,7 +218,7 @@ export async function jobView(root, params) {
         <div class="panel-head"><h2>Lịch làm việc</h2></div>
         <div class="list">${j.sessions.map(s => `<div class="item">
           <span class="ic">${s.kind === 'deadline' ? '⚑' : s.kind === 'edit' ? '✂️' : s.kind === 'photo' ? '📷' : '🎥'}</span>
-          <span><div class="t">${h(SESSION_KINDS[s.kind])}</div><div class="s">${s.start_time ? `${h(s.start_time)}–${h(s.end_time || '')}` : 'Cả ngày'}${s.location ? `, ${h(s.location)}` : ''}</div></span>
+          <span><div class="t">${h(SESSION_KINDS[s.kind])}</div><div class="s">${s.start_time ? h(timeRange(s.start_time, s.end_time)) : 'Cả ngày'}${s.location ? `, ${h(s.location)}` : ''}</div></span>
           <span class="v small">${h(niceDate(s.date))}</span></div>`).join('')}</div>
         ${j.gcal_src ? `<p class="small faint mt-xs">Ngày giờ lấy theo Google Calendar: đổi giờ trên Google Calendar thì app tự cập nhật.</p>` : ''}
         ${j.description ? `<h3 class="mt">Nội dung</h3><p class="muted pre">${h(j.description)}</p>` : ''}
@@ -259,9 +260,12 @@ export async function jobView(root, params) {
       catch (e) { toastErr(e); }
     });
   });
-  $('[data-del]', root)?.addEventListener('click', async () => {
-    if (!await confirmDialog(`Xóa show "${j.title}"? Lịch làm việc của show cũng bị xóa.`, { ok: 'Xóa', danger: true })) return;
-    try { await del('/api/jobs/' + j.id); toast('Đã xóa show'); location.hash = '#/income'; await changed(); } catch (e) { toastErr(e); }
+  $('[data-del]', root)?.addEventListener('click', () => {
+    if (j.gcal_src && !j.gcal_src.startsWith('tasks:')) return deleteGcalShow(j);
+    confirmDialog(`Xóa show "${j.title}"? Lịch làm việc của show cũng bị xóa.${j.gcal_src ? ' Việc cần làm trên Google Tasks vẫn giữ nguyên, xóa nó trên Google Tasks nếu muốn.' : ''}`, { ok: 'Xóa', danger: true }).then(async ok => {
+      if (!ok) return;
+      try { await del('/api/jobs/' + j.id); toast('Đã xóa show'); location.hash = '#/income'; await changed(); } catch (e) { toastErr(e); }
+    });
   });
   on(root, 'click', '[data-etx]', async (e, b) => {
     const p = j.payments.find(x => x.id === b.dataset.etx);
@@ -304,7 +308,7 @@ function openMessages(j, due) {
   const name = j.client_name ? `anh/chị ${j.client_name}` : 'anh/chị';
   const nf = v => new Intl.NumberFormat('vi-VN').format(v) + 'đ';
   const sess = j.sessions.filter(s => s.kind !== 'deadline');
-  const when = sess.length ? sess.map(s => `${dmy(s.date)}${s.start_time ? ` ${s.start_time}${s.end_time ? `–${s.end_time}` : ''}` : ''}${s.location ? ` tại ${s.location}` : ''}`).join('; ') : dmy(j.work_date);
+  const when = sess.length ? sess.map(s => `${dmy(s.date)}${s.start_time ? ` ${s.end_time ? timeRange(s.start_time, s.end_time) : s.start_time}` : ''}${s.location ? ` tại ${s.location}` : ''}`).join('; ') : dmy(j.work_date);
   const msgs = [
     ['Xác nhận lịch', `Chào ${name}, em xác nhận lịch ${j.title}: ${when}.\nChi phí: ${nf(j.total_fee)}${j.received ? `, đã cọc ${nf(j.received)}, còn lại ${nf(Math.max(0, j.total_fee - j.received))}` : ''}.${due ? `\nDự kiến giao file: ${dmy(due)}.` : ''}\nCó gì thay đổi ${name.split(' ')[0]} báo em sớm nhé. Cảm ơn ${name.split(' ')[0]}!`],
     ['Đã giao file', `Chào ${name}, em gửi file ${j.title}${j.deliver_link ? `: ${j.deliver_link}` : ''}.\n${name[0].toUpperCase() + name.slice(1)} xem giúp em, cần chỉnh gì cứ báo em nhé.${j.outstanding > 0 ? `\nPhần còn lại ${nf(j.outstanding)}, ${name.split(' ')[0]} thanh toán giúp em khi tiện ạ.` : ''}`],
@@ -318,6 +322,35 @@ function openMessages(j, due) {
         const t = $(`[data-t="${b.dataset.cp}"]`, root).value;
         try { await navigator.clipboard.writeText(t); toast('Đã sao chép, dán vào Zalo/Messenger để gửi'); }
         catch (_) { const ta = $(`[data-t="${b.dataset.cp}"]`, root); ta.select(); document.execCommand('copy'); toast('Đã sao chép'); }
+      });
+    },
+  });
+}
+
+/** Show lấy từ sự kiện trên Google Calendar của bạn: hỏi có xóa luôn sự kiện gốc không. */
+function deleteGcalShow(j) {
+  const can = google.calendarWriteGranted();
+  sheet('Xóa show', `<form class="form" novalidate>
+    <p>Xóa show <b>${h(j.title)}</b>? Lịch làm việc của show cũng bị xóa.</p>
+    <p class="small muted">Show này lấy từ một sự kiện trên Google Calendar của bạn.</p>
+    ${can ? `<label class="check"><input type="checkbox" name="gcal" checked> Xóa luôn sự kiện trên Google Calendar</label>`
+      : `<div class="notice warn small">App chưa có quyền xóa sự kiện trên lịch của bạn, nên sự kiện trên Google Calendar sẽ vẫn còn. Muốn xóa luôn từ app: đăng xuất Google, đăng nhập lại và tick ô cho phép <b>xem, tạo, sửa và xóa sự kiện trên lịch bạn sở hữu</b>.</div>`}
+    <div class="sheet-foot row"><span class="spacer"></span><button type="button" class="btn ghost" data-x>Thôi</button><button class="btn danger" type="submit">Xóa show</button></div></form>`, {
+    onMount(root, close) {
+      const form = $('form', root);
+      $('[data-x]', root).addEventListener('click', close);
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const withGcal = can && form.gcal.checked;
+        await busy(form.querySelector('[type=submit]'), async () => {
+          try {
+            const r = await del(`/api/jobs/${j.id}${withGcal ? '?gcal=1' : ''}`);
+            close();
+            if (r.gcal_error) toast(`Đã xóa show, nhưng chưa xóa được sự kiện trên Google Calendar: ${r.gcal_error}`, 'err');
+            else toast(r.gcal_deleted ? 'Đã xóa show và sự kiện trên Google Calendar' : 'Đã xóa show. Sự kiện trên Google Calendar vẫn giữ nguyên.');
+            location.hash = '#/income'; await changed();
+          } catch (err) { toastErr(err); }
+        });
       });
     },
   });

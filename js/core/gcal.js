@@ -50,9 +50,10 @@ export function desiredEvents(db, { includeFee = false, appUrl = '' } = {}) {
     const ev = { id: eventId('s', s.id), summary: `${icon} ${label}: ${j.title}${client ? ` (${client})` : ''}`,
       location: s.location || j.location || '', description: desc.join('\n'), colorId: color };
     if (s.start_time) {
-      const end = s.end_time && s.end_time > s.start_time ? s.end_time : plusHours(s.start_time, 2);
+      // không có giờ kết thúc: mặc định 2 tiếng; kết thúc nhỏ hơn bắt đầu: qua đêm, kết thúc sáng hôm sau
+      const end = s.end_time && s.end_time !== s.start_time ? s.end_time : plusHours(s.start_time, 2);
       ev.start = { dateTime: `${s.date}T${s.start_time}:00`, timeZone: TZ };
-      ev.end = { dateTime: `${s.date}T${end}:00`, timeZone: TZ };
+      ev.end = { dateTime: `${end > s.start_time ? s.date : fe.addDays(s.date, 1)}T${end}:00`, timeZone: TZ };
       // buổi quay/chụp: nhắc trước 1 ngày và trước 2 tiếng
       if (s.kind === 'shoot' || s.kind === 'photo') ev.reminders = { useDefault: false, overrides: [{ method: 'popup', minutes: 1440 }, { method: 'popup', minutes: 120 }] };
     } else {
@@ -169,6 +170,20 @@ export class CalendarSync {
     if (!r.ok && r.status !== 404 && r.status !== 410) throw new AppError(r.status, 'gcal_error', `Không xóa được sự kiện (${r.status}).`);
   }
 
+  /** Xóa sự kiện gốc trên lịch của bạn (show được lấy từ sự kiện đó và bạn chọn xóa luôn). Việc cần làm (Tasks) không xóa ở đây. */
+  async deleteSourceEvent(key) {
+    const i = key.lastIndexOf('/');
+    if (key.startsWith('tasks:') || i < 1) throw new AppError(422, 'not_event', 'Show này không lấy từ sự kiện lịch.');
+    const calId = key.slice(0, i), evId = key.slice(i + 1);
+    let r;
+    try { r = await this.req(`/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(evId)}`, { method: 'DELETE' }); }
+    catch (e) {
+      if (e.code === 'gcal_scope' || e.code === 'gcal_forbidden') throw new AppError(403, 'gcal_write', 'App chưa có quyền xóa sự kiện trên lịch này. Nếu là lịch của bạn: đăng xuất, đăng nhập lại và tick ô cho phép sửa sự kiện.');
+      throw e;
+    }
+    if (!r.ok && r.status !== 404 && r.status !== 410) throw new AppError(r.status, 'gcal_error', `Không xóa được sự kiện trên Google Calendar (${r.status}).`);
+  }
+
   /** Các lịch bạn có quyền xem (để chọn lịch cần lấy về). */
   async listCalendars() {
     const r = await this.json('/users/me/calendarList?minAccessRole=reader&maxResults=250&fields=items(id,summary,summaryOverride,primary,accessRole)');
@@ -273,18 +288,26 @@ export function eventSessions(ev, kind) {
   if (ev.start.date) {  // cả ngày; có thể kéo dài nhiều ngày (ngày kết thúc không tính)
     const out = [];
     const end = ev.end?.date || fe.addDays(ev.start.date, 1);
-    for (let d = ev.start.date; d < end && out.length < 14; d = fe.addDays(d, 1)) out.push({ kind, date: d, start_time: null, end_time: null });
+    for (let d = ev.start.date; d < end && out.length < 31; d = fe.addDays(d, 1)) out.push({ kind, date: d, start_time: null, end_time: null });
     return out;
   }
   const s = ev.start.dateTime, e = ev.end?.dateTime || s;
-  const date = s.slice(0, 10);
-  const start = s.slice(11, 16);
-  let end = e.slice(0, 10) === date ? e.slice(11, 16) : '23:59';
-  if (!end || end <= start) end = null;
-  return [{ kind, date, start_time: start, end_time: end }];
+  const date = s.slice(0, 10), lastDate = e.slice(0, 10);
+  const start = s.slice(11, 16), endClock = e.slice(11, 16);
+  const hours = (Date.parse(e) - Date.parse(s)) / 3600000;
+  const end = endClock && endClock !== start ? endClock : null;   // nhỏ hơn giờ bắt đầu = qua đêm
+  // dưới 24 tiếng (kể cả làm khuya qua đêm, vd. 20:00 → 02:00 hôm sau): một buổi, tính vào ngày bắt đầu
+  if (!(hours >= 24) || lastDate === date) return [{ kind, date, start_time: start, end_time: end }];
+  // kéo dài nhiều ngày (vd. 25 lúc 20:00 → 30 lúc 02:00): mỗi ngày một buổi, cùng khung giờ với sự kiện
+  const overnight = end && end < start;
+  const until = overnight || endClock === '00:00' ? fe.addDays(lastDate, -1) : lastDate;
+  const out = [];
+  for (let d = date; d <= until && out.length < 31; d = fe.addDays(d, 1)) out.push({ kind, date: d, start_time: start, end_time: end });
+  return out;
 }
 
-const evHash = ev => hash(JSON.stringify([ev.summary || '', ev.location || '', ev.description || '', ev.start, ev.end]));
+// 'v2': đổi cách tách sự kiện nhiều ngày (12/2026) → các show đã lấy về được tính lại ngày giờ một lần
+const evHash = ev => hash(JSON.stringify(['v3', ev.summary || '', ev.location || '', ev.description || '', ev.start, ev.end]));
 
 /**
  * Đưa các sự kiện đã tải về vào dữ liệu app.
