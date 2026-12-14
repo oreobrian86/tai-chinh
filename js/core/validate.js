@@ -1,6 +1,7 @@
 // Kiểm tra dữ liệu đầu vào (thay cho Pydantic ở bản Python). Lỗi → AppError 422 kèm tên trường.
 import { isValidDate } from './finance.js';
 import { AppError } from './store.js';
+import { STAGE_KEYS } from './stages.js';
 
 export const MAX_MONEY = 100_000_000_000;  // 100 tỷ: chặn nhập nhầm thừa số 0
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -79,6 +80,9 @@ const Text = () => T.str({ max: 2000 });
 const Name = (o = {}) => T.str({ min: 1, max: 200, ...o });
 const WORK_TYPE = ['video', 'video_edit', 'edit', 'photo', 'other'];
 const ACC_KIND = ['cash', 'bank', 'ewallet', 'savings', 'other'];
+const LINK = (o = {}) => T.str({ max: 500, pattern: /^https?:\/\/\S+$/, patternMsg: 'Link phải bắt đầu bằng http:// hoặc https://', ...o });
+const TIME_KIND = ['shoot', 'photo', 'edit', 'retouch', 'other', 'study', 'personal'];
+const ReconItem = { account_id: T.str({ required: true, max: 100 }), actual: T.int({ required: true }), positive: T.enum(['income', 'adjust'], { default: 'adjust' }) };
 
 const SessionIn = {
   id: T.str({ max: 100 }), kind: T.enum(['shoot', 'photo', 'edit', 'deadline', 'other'], { required: true }),
@@ -89,23 +93,26 @@ const SessionIn = {
 export const S = {
   Settings: { lock_minutes: T.int({ ge: 0, le: 1440 }), exclude_one_off: T.bool(), display_name: T.str({ max: 100 }),
     hide_amounts: T.bool(), gcal_include_fee: T.bool(), gcal_import_keyword: T.str({ max: 200 }),
-    monthly_budget: T.int({ ge: 0, le: 10_000_000_000 }) },
+    monthly_budget: T.int({ ge: 0, le: 10_000_000_000 }),
+    distract_sites: T.list(T.str({ min: 1, max: 100 })), block_on_timer: T.bool(), block_on_pomodoro: T.bool(),
+    nudge_minutes: T.int({ ge: 0, le: 120 }), pomodoro_work: T.int({ ge: 5, le: 180 }), pomodoro_break: T.int({ ge: 1, le: 60 }) },
   Account: { name: Name({ required: true }), kind: T.enum(ACC_KIND, { default: 'cash' }), opening_balance: SignedMoney({ default: 0 }),
     opening_date: T.date(), archived: T.bool() },
   AccountPatch: { name: Name(), kind: T.enum(ACC_KIND), archived: T.bool(), sort: T.int({ lo: -1e9, le: 1e9 }) },
   Category: { name: T.str({ min: 1, max: 60, required: true }), kind: T.enum(['expense', 'income'], { default: 'expense' }),
     icon: T.str({ max: 8 }), color: T.str({ pattern: /^#[0-9a-fA-F]{6}$/ }), sort: T.int({ lo: -1e9, le: 1e9 }) },
   CategoryPatch: { name: T.str({ min: 1, max: 60 }), icon: T.str({ max: 8 }), color: T.str({ pattern: /^#[0-9a-fA-F]{6}$/ }), sort: T.int({ lo: -1e9, le: 1e9 }) },
-  Client: { name: Name({ required: true }), phone: T.str({ max: 30 }), note: Text() },
+  Client: { name: Name({ required: true }), phone: T.str({ max: 30 }), note: Text(), kind: T.enum(['agency', 'owner', 'retail']) },
   Job: { title: Name({ required: true }), client_id: T.str({ max: 100 }), client_name: T.str({ max: 200 }),
     work_type: T.enum(WORK_TYPE, { default: 'video' }), work_date: T.date({ required: true }), total_fee: Money({ required: true }),
     due_date: T.date(), work_status: T.enum(['booked', 'in_progress', 'done'], { default: 'booked' }),
     location: T.str({ max: 300 }), description: Text(), note: Text(), deposit: Money({ default: 0 }),
     deposit_account_id: T.str({ max: 100 }), deposit_date: T.date(), sessions: T.list({ t: 'obj', shape: SessionIn }),
-    start_time: T.time(), end_time: T.time() },
+    start_time: T.time(), end_time: T.time(), stage: T.enum(STAGE_KEYS), deliver_due: T.date(), deliver_link: LINK() },
   JobPatch: { title: Name(), client_id: T.str({ max: 100 }), client_name: T.str({ max: 200 }), work_type: T.enum(WORK_TYPE),
     work_date: T.date(), total_fee: Money(), due_date: T.date(), work_status: T.enum(['booked', 'in_progress', 'done']),
-    location: T.str({ max: 300 }), description: Text(), note: Text(), sessions: T.list({ t: 'obj', shape: SessionIn }) },
+    location: T.str({ max: 300 }), description: Text(), note: Text(), sessions: T.list({ t: 'obj', shape: SessionIn }),
+    stage: T.enum(STAGE_KEYS), deliver_due: T.date(), deliver_link: LINK() },
   Payment: { amount: PosMoney({ required: true }), date: T.date(), account_id: T.str({ required: true, max: 100 }), note: Text(),
     allow_overpay: T.bool({ default: false }) },
   Cancel: { policy: T.enum(['keep', 'refund'], { required: true }), account_id: T.str({ max: 100 }), date: T.date(), note: Text() },
@@ -128,6 +135,21 @@ export const S = {
     category_id: T.str({ max: 100 }), note: Text(), kind: T.enum(['bill', 'debt', 'once']), provider: T.str({ max: 100 }),
     installments: T.int({ ge: 1, le: 60 }), installment_no: T.int({ ge: 1, le: 60 }) },
   PayObligation: { account_id: T.str({ required: true, max: 100 }), date: T.date(), amount: PosMoney() },
+  Stage: { stage: T.enum(STAGE_KEYS, { required: true }), deliver_link: LINK() },
+  Revision: { note: T.str({ max: 300 }) },
+  TimerStart: { job_id: T.str({ max: 100 }), kind: T.enum(TIME_KIND, { required: true }), note: T.str({ max: 300 }) },
+  TimerStop: { ended_at: T.str({ max: 40 }), note: T.str({ max: 300 }), away_count: T.int({ ge: 0, le: 10000 }) },
+  TimeLog: { job_id: T.str({ max: 100 }), kind: T.enum(TIME_KIND, { required: true }), date: T.date({ required: true }),
+    minutes: T.int({ ge: 1, le: 1440, required: true }), note: T.str({ max: 300 }) },
+  TimeLogPatch: { job_id: T.str({ max: 100 }), kind: T.enum(TIME_KIND), date: T.date(), minutes: T.int({ ge: 1, le: 1440 }), note: T.str({ max: 300 }) },
+  Focus: { distract_min: T.int({ ge: 0, le: 1440, required: true }), idle_min: T.int({ ge: 0, le: 1440, default: 0 }), top: T.list(T.map(), { default: [] }) },
+  Rental: { job_id: T.str({ max: 100 }), shop: T.str({ max: 100 }), items: T.str({ min: 1, max: 300, required: true }),
+    rent_from: T.date({ required: true }), rent_to: T.date(), fee: Money({ default: 0 }), deposit: Money({ default: 0 }),
+    account_id: T.str({ required: true, max: 100 }), pay_now: T.bool({ default: true }), note: Text() },
+  RentalPatch: { job_id: T.str({ max: 100 }), shop: T.str({ max: 100 }), items: T.str({ min: 1, max: 300 }), rent_from: T.date(), rent_to: T.date(),
+    fee: Money(), deposit: Money(), note: Text() },
+  RentalReturn: { date: T.date(), deposit_back: Money(), extra_fee: Money({ default: 0 }), account_id: T.str({ max: 100 }) },
+  Reconcile: { date: T.date(), items: T.list({ t: 'obj', shape: ReconItem }, { required: true }) },
   DayOff: { date: T.date({ required: true }), note: T.str({ max: 300 }) },
   ImportMap: { token: T.str({ required: true, max: 100 }), mapping: T.map({ required: true }), account_id: T.str({ required: true, max: 100 }),
     date_format: T.enum(['auto', 'dmy', 'ymd', 'mdy'], { default: 'auto' }),

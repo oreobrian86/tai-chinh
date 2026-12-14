@@ -8,6 +8,11 @@
   "display": "standalone",
   "background_color": "#F6F5F0",
   "theme_color": "#F6F5F0",
+  "shortcuts": [
+    { "name": "Ghi khoản chi", "short_name": "Ghi chi", "url": "./?a=expense", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Bấm giờ làm việc", "short_name": "Bấm giờ", "url": "./?a=timer", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Chốt số dư", "short_name": "Chốt số dư", "url": "./?a=reconcile", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",

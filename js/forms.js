@@ -1,5 +1,7 @@
 // Các form nhập liệu dùng chung: chi/thu, chuyển khoản, show, ghi nhận tiền về, hủy show, thêm nhanh.
-import { get, patch, post } from './api.js';
+import { del, get, patch, post } from './api.js';
+import { stageFlow, stageLabel } from './core/stages.js';
+import { openManualLog, openTimer } from './timer.js';
 import { accountOptions, activeAccounts, changed, expenseCats, incomeCats, state } from './state.js';
 import { busy, field, formData, options, sheet, showErrors, toast, toastErr } from './ui.js';
 import {
@@ -38,10 +40,11 @@ const accountSelect = (name = 'account_id', selected) =>
   `<select class="input" name="${name}">${options(accountOptions(), selected || activeAccounts()[0]?.id)}</select>`;
 
 // ---------- chi tiêu / thu khác ----------
-export function renderMoneyForm(root, { kind = 'expense', tx = null, close, onDone } = {}) {
+export function renderMoneyForm(root, { kind = 'expense', tx = null, close, onDone, job = null } = {}) {
   const cats = kind === 'expense' ? expenseCats() : incomeCats();
   const selCat = tx?.category_id || '';
-  root.innerHTML = `<form class="form" novalidate>
+  root.innerHTML = `${kind === 'expense' && !tx && !job ? '<div class="freq"></div>' : ''}<form class="form" novalidate>
+    ${job ? `<div class="notice">Chi phí cho show <b>${h(job.title)}</b>: được trừ vào lãi của show.</div>` : ''}
     ${amountBlock(tx ? Math.abs(tx.amount) : '')}
     <div class="cat-grid" role="group" aria-label="Danh mục">
       ${cats.map(c => `<button type="button" class="cat-btn" data-cat="${h(c.id)}" aria-pressed="${c.id === selCat}">
@@ -63,6 +66,8 @@ export function renderMoneyForm(root, { kind = 'expense', tx = null, close, onDo
   </form>`;
   const form = $('form', root);
   const amount = bindAmount(root);
+  const freq = $('.freq', root);
+  if (freq) renderFrequent(freq, { close });
   on(root, 'click', '[data-cat]', (e, b) => {
     $$('[data-cat]', root).forEach(x => x.setAttribute('aria-pressed', 'false'));
     b.setAttribute('aria-pressed', 'true');
@@ -76,6 +81,7 @@ export function renderMoneyForm(root, { kind = 'expense', tx = null, close, onDo
     const body = { amount: amt, account_id: d.account_id, date: d.date, description: d.description || null,
       category_id: d.category_id || null, note: d.note || null };
     if (kind === 'expense') body.is_one_off = !!d.is_one_off;
+    if (job && !tx) body.job_id = job.id;
     await busy(form.querySelector('[type=submit]'), async () => {
       try {
         if (tx) await patch(`/api/transactions/${tx.id}`, body);
@@ -235,12 +241,16 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
       <div class="session-list stack">${(job?.sessions?.length ? job.sessions : [{ date: date || today() }]).map(sessionRow).join('')}</div>
       <button type="button" class="btn sm" data-addsess>Thêm ngày làm</button>
     </div>
-    ${field('Tình trạng công việc', `<select class="input" name="work_status"${job?.work_status === 'cancelled' ? ' disabled' : ''}>${options([['booked', 'Chưa làm'], ['in_progress', 'Đang làm'], ['done', 'Đã làm xong']], job?.work_status || 'booked')}</select>`,
-      'Chỉ là tình trạng công việc, không liên quan tiền. Chưa làm xong: tiền còn thiếu là dự kiến. Làm xong: thành công nợ. Tiền chỉ vào khi bấm "Ghi nhận tiền về".')}
+    <div class="two">
+      ${field('Tiến độ', `<select class="input" name="stage"${job?.work_status === 'cancelled' ? ' disabled' : ''}>${stageOpts(pre?.work_type || 'video', job?.stage || 'confirmed')}</select>`,
+        'Đã bàn giao: phần khách chưa trả thành công nợ. Trước đó là tiền dự kiến.')}
+      ${field('Hạn giao file', `<input class="input" type="date" name="deliver_due" value="${h(job?.deliver_due || '')}">`)}
+    </div>
     <details class="more"${pre?.description || pre?.note ? ' open' : ''}><summary>Nội dung và ghi chú</summary>
       <div class="form">
         ${field('Nội dung công việc', `<textarea class="input" name="description" maxlength="2000">${h(pre?.description || '')}</textarea>`)}
         ${field('Ghi chú', `<textarea class="input" name="note" maxlength="2000">${h(job?.note || '')}</textarea>`)}
+        ${field('Link bàn giao (Drive, Frame.io…)', `<input class="input" name="deliver_link" maxlength="500" inputmode="url" value="${h(job?.deliver_link || '')}" placeholder="https://">`)}
       </div>
     </details>
     <div class="sheet-foot"><button class="btn primary block" type="submit">${job ? 'Lưu show' : 'Tạo show'}</button></div>
@@ -282,6 +292,7 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
           }
         }
       });
+      form.work_type.addEventListener('change', () => { if (form.stage) form.stage.innerHTML = stageOpts(form.work_type.value, form.stage.value); });
       // Quay + dựng: tự tách thành ngày quay và ngày dựng (mặc định hôm sau, sửa được)
       form.work_type.addEventListener('change', () => {
         if (form.work_type.value !== 'video_edit' || form.multi.checked) return;
@@ -309,7 +320,9 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
         if (!(fee >= 0)) return showErrors(form, { fields: { total_fee: 'Nhập tổng tiền công' } });
         const body = { title: d.title, client_name: d.client_name || null, work_type: d.work_type, work_date: d.work_date,
           total_fee: fee, due_date: d.due_date || null, description: d.description || null, note: d.note || null };
-        if (d.work_status) body.work_status = d.work_status;
+        if (d.stage) body.stage = d.stage;
+        body.deliver_due = d.deliver_due || null;
+        body.deliver_link = d.deliver_link || null;
         let sessions;
         if (form.multi.checked) {
           sessions = $$('.session-row', root).map(r => {
@@ -381,10 +394,10 @@ export function openTxEditor(tx, onDone) {
   }
   if (tx.kind === 'transfer') return sheet('Sửa chuyển khoản', '', { onMount: (b, c) => renderTransferForm(b, { tx, close: c }) });
   // tiền show, hoàn cọc, điều chỉnh: sửa ngày / số tiền / ghi chú
-  const locked = tx.kind === 'job_refund';
+  const locked = tx.kind === 'job_refund' || tx.kind === 'rental_deposit' || tx.kind === 'rental_refund';
   sheet('Sửa giao dịch', `<form class="form" novalidate>
     <p class="muted">${h(tx.description || '')}</p>
-    ${locked ? `<p>Số tiền: <b>${money(tx.amount)}</b> (khoản hoàn cọc chỉ sửa được ngày và ghi chú)</p>` : amountBlock(Math.abs(tx.amount))}
+    ${locked ? `<p>Số tiền: <b>${money(tx.amount)}</b> (khoản này chỉ sửa được ngày và ghi chú)</p>` : amountBlock(Math.abs(tx.amount))}
     ${field('Ngày', `<input class="input" type="date" name="date" value="${h(tx.date)}">`)}
     ${field('Ghi chú', `<input class="input" name="note" maxlength="300" value="${h(tx.note || '')}">`)}
     <div class="sheet-foot"><button class="btn primary block" type="submit">Lưu thay đổi</button></div></form>`, {
@@ -408,8 +421,8 @@ export function openTxEditor(tx, onDone) {
 // ---------- thêm nhanh ----------
 export function openQuickAdd(initial = 'text') {
   sheet('Thêm nhanh', `<div class="seg qa-seg" role="group" aria-label="Loại">
-      <button data-k="text">Gõ câu</button><button data-k="expense">Chi</button><button data-k="payment">Khách trả</button>
-      <button data-k="other_income">Thu khác</button><button data-k="transfer">Chuyển</button><button data-k="job">Show mới</button>
+      <button data-k="text">Gõ câu</button><button data-k="expense">Chi</button><button data-k="timer">Bấm giờ</button><button data-k="reconcile">Chốt số dư</button>
+      <button data-k="payment">Khách trả</button><button data-k="other_income">Thu khác</button><button data-k="transfer">Chuyển</button><button data-k="job">Show mới</button>
     </div><div class="qa-body"></div>`, {
     onMount(root, close) {
       const bodyEl = $('.qa-body', root);
@@ -421,6 +434,8 @@ export function openQuickAdd(initial = 'text') {
         else if (k === 'transfer') renderTransferForm(bodyEl, { close });
         else if (k === 'payment') renderPaymentForm(bodyEl, { close }).catch(toastErr);
         else if (k === 'job') { close(); openJobForm(); }
+        else if (k === 'timer') { close(); openTimer(); }
+        else if (k === 'reconcile') renderReconcile(bodyEl, { close });
         const a = $('[name=amount]', bodyEl);
         if (a && window.matchMedia('(min-width: 861px)').matches) a.focus();
       };
@@ -431,7 +446,7 @@ export function openQuickAdd(initial = 'text') {
 }
 
 // ---------- gõ câu ngắn: app tự hiểu ----------
-const QT = { expense: ['Chi', ''], other_income: ['Thu', 'sage'], job: ['Show mới', 'mist'], payment: ['Khách trả', 'sage'], obligation: ['Phải trả', 'amber'], unknown: ['Chưa hiểu', 'danger'] };
+const QT = { expense: ['Chi', ''], other_income: ['Thu', 'sage'], job: ['Show mới', 'mist'], payment: ['Khách trả', 'sage'], obligation: ['Phải trả', 'amber'], time: ['Giờ làm', 'mist'], unknown: ['Chưa hiểu', 'danger'] };
 let lastText = '';
 function renderTextEntry(el, { close }) {
   el.innerHTML = `<div class="form">
@@ -457,7 +472,7 @@ function renderTextEntry(el, { close }) {
       <span><div class="t"><span class="chip ${QT[it.type][1]}">${QT[it.type][0]}</span> ${h(it.summary)}</div>
         <div class="s faint">"${h(it.line)}"</div>
         ${it.warnings.map(w => `<div class="s qt-warn">${h(w)}</div>`).join('')}</span>
-      <span class="v">${it.type === 'job' ? `<button type="button" class="btn sm ghost" data-edit-i="${i}">Sửa rồi lưu</button>` : ''}</span></div>`).join('')}</div>
+      <span class="v">${it.type === 'job' || it.type === 'time' ? `<button type="button" class="btn sm ghost" data-edit-i="${i}">Sửa rồi lưu</button>` : ''}</span></div>`).join('')}</div>
       ${items.length ? `<button type="button" class="btn primary block mt" data-save${n ? '' : ' disabled'}>Lưu ${n} mục</button>` : ''}`;
   };
   const read = () => busy($('[data-read]', el), async () => {
@@ -472,6 +487,7 @@ function renderTextEntry(el, { close }) {
   on(el, 'click', '[data-edit-i]', (e, b) => {
     const it = items[+b.dataset.editI], d = it.data;
     close();
+    if (it.type === 'time') return openManualLog({ jobId: d.job_id, kind: d.kind, log: null, prefill: d });
     openJobForm(null, { date: d.work_date, copyFrom: { title: d.title, client_name: d.client_name, work_type: d.work_type, total_fee: d.total_fee,
       location: d.location, description: null, sessions: [{ start_time: d.start_time, end_time: d.end_time, location: d.location }] } });
   });
@@ -487,3 +503,77 @@ function renderTextEntry(el, { close }) {
 }
 
 export { WORK_ICONS };
+
+function stageOpts(workType, sel) {
+  const flow = stageFlow(workType);
+  if (sel === 'revising') sel = 'draft_sent';
+  if (!flow.includes(sel)) sel = flow.find(s => s === 'delivered' && sel === 'delivered') || (['editing', 'draft_sent'].includes(sel) ? flow[flow.length - 2] : 'confirmed');
+  return options(flow.map(s => [s, stageLabel(s, workType)]), sel);
+}
+
+// ---------- khoản hay chi: một chạm là lưu, có Hoàn tác ----------
+export async function renderFrequent(el, { close } = {}) {
+  let items = [];
+  try { items = await get('/api/quick/frequent'); } catch (_) { return; }
+  if (!items.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="small muted">Khoản hay chi, chạm một lần là lưu (hôm nay):</div>
+    <div class="row wrap freq-chips">${items.map((x, i) => `<button type="button" class="chip freq-chip" data-fq="${i}">${h(x.icon)} ${h(x.label)} <b>${h(short(x.amount))}</b></button>`).join('')}</div>`;
+  on(el, 'click', '[data-fq]', (e, b) => busy(b, async () => {
+    const x = items[+b.dataset.fq];
+    const acc = activeAccounts().find(a => a.id === x.account_id)?.id || activeAccounts()[0]?.id;
+    try {
+      const t = await post('/api/transactions', { kind: 'expense', amount: x.amount, account_id: acc, category_id: x.category_id || null, description: x.description || null });
+      close?.();
+      toast(`Đã lưu ${x.label} ${money(x.amount)}`, '', { label: 'Hoàn tác', run: async () => { try { await del('/api/transactions/' + t.id); toast('Đã hoàn tác'); await changed(); } catch (err) { toastErr(err); } } });
+      await changed();
+    } catch (err) { toastErr(err); }
+  }));
+}
+
+// ---------- chốt số dư ----------
+export function renderReconcile(el, { close } = {}) {
+  const accs = activeAccounts();
+  const last = state.settings?.last_reconcile_at;
+  el.innerHTML = `<form class="form" novalidate>
+    <p class="small muted">Nhập số tiền <b>đang thật sự có</b> trong ví và từng tài khoản. Phần thiếu so với app được ghi thành <b>"Chi lặt vặt chưa ghi"</b>, khỏi phải nhớ từng khoản cà phê, gửi xe.${last ? ` Lần chốt gần nhất: ${dmy(last)}.` : ''}</p>
+    <div class="stack">${accs.map(a => `<div class="recon-row" data-acc="${h(a.id)}">
+      <div><div class="t">${h(a.name)}</div><div class="s small muted">App đang ghi ${money(a.balance)}</div></div>
+      <input class="input" name="a_${h(a.id)}" inputmode="numeric" placeholder="Giữ nguyên" aria-label="Số dư thực có của ${h(a.name)}">
+      <div class="recon-diff small"></div></div>`).join('')}</div>
+    <div class="recon-pos hidden">${field('Có tài khoản đang dư hơn app ghi. Phần dư đó là:', `<select class="input" name="positive">${options([['adjust', 'Do trước đó ghi nhầm, chỉ chỉnh số dư'], ['income', 'Tiền thu thêm chưa ghi (tính là thu khác)']], 'adjust')}</select>`)}</div>
+    <div class="sheet-foot"><button class="btn primary block" type="submit">Chốt số dư</button></div></form>`;
+  const form = $('form', el);
+  const read = () => accs.map(a => {
+    const v = form['a_' + a.id].value.trim();
+    return { a, actual: v === '' ? null : parseMoney(v) };
+  });
+  const paint = () => {
+    let pos = false;
+    for (const { a, actual } of read()) {
+      const out = $(`[data-acc="${CSS.escape(a.id)}"] .recon-diff`, el);
+      if (actual === null || !Number.isFinite(actual)) { out.textContent = ''; continue; }
+      const d = actual - a.balance;
+      if (d > 0) pos = true;
+      out.className = 'recon-diff small ' + (d < 0 ? 'neg' : d > 0 ? 'pos' : 'faint');
+      out.textContent = d < 0 ? `Lặt vặt chưa ghi: ${money(-d)}` : d > 0 ? `Dư ${money(d)}` : 'Khớp';
+    }
+    $('.recon-pos', el).classList.toggle('hidden', !pos);
+  };
+  accs.forEach(a => { formatMoneyInput(form['a_' + a.id]); form['a_' + a.id].addEventListener('input', paint); });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const items = read().filter(x => x.actual !== null);
+    if (!items.length) return toast('Nhập số dư thực có của ít nhất một tài khoản', 'err');
+    const bad = items.find(x => !Number.isFinite(x.actual));
+    if (bad) return showErrors(form, { fields: { ['a_' + bad.a.id]: 'Số tiền không hợp lệ' } });
+    await busy(form.querySelector('[type=submit]'), async () => {
+      try {
+        const r = await post('/api/reconcile', { items: items.map(x => ({ account_id: x.a.id, actual: x.actual, positive: form.positive.value })) });
+        toast(r.items.length ? (r.spent ? `Đã chốt. Chi lặt vặt chưa ghi: ${money(r.spent)}` : 'Đã chốt số dư') : 'Số dư đã khớp, không có gì thay đổi');
+        close?.(); await changed();
+      } catch (err) { showErrors(form, err); }
+    });
+  });
+}
+export const openReconcile = () => sheet('Chốt số dư', '', { onMount: (b, c) => renderReconcile(b, { close: c }) });
+export const openCostForm = (job, onDone) => sheet('Thêm chi phí cho show', '', { onMount: (b, c) => renderMoneyForm(b, { kind: 'expense', close: c, onDone, job }) });

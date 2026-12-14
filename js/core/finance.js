@@ -8,6 +8,8 @@
 // - Chuyển khoản / điều chỉnh không phải thu hay chi. Tiết kiệm không phải chi tiêu.
 // - Công nợ chưa thu KHÔNG BAO GIỜ nằm trong tiền khả dụng.
 
+import { jobStage } from './stages.js';
+
 export const MIN_HISTORY_DAYS = 14;
 export const MIN_EXPENSE_COUNT = 10;
 
@@ -79,7 +81,7 @@ export function enrichJob(job, received, today) {
   const overdue_days = outstanding > 0 && job.due_date ? Math.max(0, diffDays(job.due_date, today)) : 0;
   const revenue = cancelled ? Math.max(0, received) : job.work_status === 'done' ? fee : 0;
   const isDebt = outstanding > 0 && (job.work_status === 'done' || overdue_days > 0);
-  return { ...job, received, outstanding, pay_status, overdue_days, revenue,
+  return { ...job, stage: jobStage(job), revisions: job.revisions || 0, received, outstanding, pay_status, overdue_days, revenue,
     receivable: isDebt ? outstanding : 0, pending: isDebt ? 0 : outstanding,
     money_stage: cancelled ? 'cancelled' : outstanding <= 0 ? 'settled' : isDebt ? 'receivable' : 'expected',
     expected_revenue: cancelled ? 0 : fee, overpaid: cancelled ? 0 : Math.max(0, received - fee) };

@@ -131,10 +131,11 @@ export const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeo
 export const WORK_TYPES = { video: 'Quay phim', video_edit: 'Quay + dựng', edit: 'Dựng phim', photo: 'Chụp ảnh', other: 'Khác' };
 export const WORK_ICONS = { video: '🎥', video_edit: '🎬', edit: '✂️', photo: '📷', other: '•' };
 export const SESSION_KINDS = { shoot: 'Ngày quay', photo: 'Ngày chụp', edit: 'Ngày dựng', deadline: 'Hạn bàn giao', other: 'Khác' };
-export const JOB_STATUS = { booked: 'Chưa làm', in_progress: 'Đang làm', done: 'Đã làm xong', cancelled: 'Đã hủy' };
+export const JOB_STATUS = { booked: 'Đã chốt, chưa làm', in_progress: 'Đang làm (quay, dựng, sửa)', done: 'Đã bàn giao', cancelled: 'Đã hủy' };
 export const PAY_STATUS = { unpaid: 'Chưa thanh toán', partial: 'Thanh toán một phần', paid: 'Đã thanh toán' };
 export const ACCOUNT_KINDS = { cash: 'Tiền mặt', bank: 'Ngân hàng', ewallet: 'Ví điện tử', savings: 'Tiết kiệm', other: 'Khác' };
-export const TX_KINDS = { job_payment: 'Tiền show', job_refund: 'Hoàn cọc', other_income: 'Thu khác', expense: 'Chi', transfer: 'Chuyển khoản', adjustment: 'Điều chỉnh số dư' };
+export const TX_KINDS = { job_payment: 'Tiền show', job_refund: 'Hoàn cọc', other_income: 'Thu khác', expense: 'Chi', transfer: 'Chuyển khoản', adjustment: 'Điều chỉnh số dư',
+  rental_deposit: 'Cọc thuê thiết bị', rental_refund: 'Nhận lại cọc thiết bị' };
 
 export function payChip(j) {
   if (j.work_status === 'cancelled') return `<span class="chip">Đã hủy</span>`;

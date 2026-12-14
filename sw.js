@@ -1,7 +1,7 @@
 // Service worker: mở app tức thì từ bản đã lưu trên máy, đồng thời lấy bản mới ở nền.
 // KHÔNG BAO GIỜ lưu dữ liệu tài chính: chỉ các file giao diện; mọi yêu cầu tới Google đi thẳng, không qua đây.
 // Mỗi bản phát hành đổi VERSION → máy tự tải trọn bộ file mới và app hiện thông báo "Đã có bản mới".
-const VERSION = '2026-12-14-1';
+const VERSION = '2026-12-14-3';
 const CACHE = 'shell-' + VERSION;
 const SHELL = [
   './',
@@ -40,6 +40,11 @@ const SHELL = [
   'js/views/reports.js',
   'js/views/savings.js',
   'js/views/settings.js',
+  'js/core/stages.js',
+  'js/core/work.js',
+  'js/timer.js',
+  'js/rentals.js',
+  'js/views/clients.js',
 ];
 
 self.addEventListener('install', e => {

@@ -2,6 +2,7 @@
 import * as fe from './finance.js';
 import { nowIso } from './db.js';
 import { AppError } from './store.js';
+import { stageOfStatus, statusOfStage } from './stages.js';
 
 const fmt = n => new Intl.NumberFormat('vi-VN').format(n);
 
@@ -14,7 +15,11 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
 export const DEFAULT_INCOME_CATEGORIES = [['Thu nhập khác', '💰', '#7C9A85'], ['Quà tặng', '🎁', '#C77D8E'], ['Hoàn tiền', '↩', '#7C8FA6']];
 export const DEFAULT_SETTINGS = { lock_minutes: 10, exclude_one_off: false, display_name: '', hide_amounts: false,
   gcal_enabled: false, gcal_calendar_id: null, gcal_include_fee: false, gcal_last_sync: null,
-  gcal_import: false, gcal_read_ids: [], gcal_import_keyword: '', gcal_import_tasks: true, monthly_budget: 0 };
+  gcal_import: false, gcal_read_ids: [], gcal_import_keyword: '', gcal_import_tasks: true, monthly_budget: 0,
+  last_reconcile_at: null,
+  // bấm giờ & tập trung (tiện ích trình duyệt đọc các cài đặt này)
+  distract_sites: ['facebook.com', 'youtube.com', 'tiktok.com', 'instagram.com', 'threads.net', 'x.com', 'reddit.com', 'shopee.vn', 'netflix.com'],
+  block_on_timer: false, block_on_pomodoro: true, nudge_minutes: 3, pomodoro_work: 50, pomodoro_break: 10 };
 
 export const notFound = what => new AppError(404, 'not_found', `Không tìm thấy ${what}`);
 const owned = (db, table, id, what = 'dữ liệu') => { const r = db.get(table, id); if (!r) throw notFound(what); return r; };
@@ -81,7 +86,7 @@ export function insertTx(tx, kind, date, lines, f = {}) {
 const displayAmount = (kind, lines) => {
   if (kind === 'transfer') return lines.filter(l => l.amount > 0).reduce((a, l) => a + l.amount, 0);
   const total = lines.reduce((a, l) => a + l.amount, 0);
-  return kind === 'expense' ? -total : total;
+  return kind === 'expense' || kind === 'rental_deposit' ? -total : total;
 };
 
 export function getTx(db, id) {
@@ -125,6 +130,13 @@ export function createTx(tx, db, data, today) {
 export function updateTx(tx, db, id, patch) {
   const t = getTx(db, id);
   const kind = t.kind;
+  if (kind === 'rental_deposit' || kind === 'rental_refund') {
+    if (patch.amount != null || patch.account_id) throw new AppError(409, 'rental_locked', 'Tiền cọc thuê thiết bị sửa ở mục Thuê thiết bị.');
+    const set = {};
+    for (const f of ['date', 'note']) if (patch[f] != null) set[f] = patch[f];
+    tx.update('transactions', id, set);
+    return getTx(db, id);
+  }
   if (kind === 'job_refund' && (patch.amount != null || patch.account_id)) throw new AppError(409, 'refund_locked', 'Khoản hoàn cọc chỉ sửa được ngày và ghi chú.');
   const amount = kind === 'job_refund' ? -t.amount : patch.amount != null ? patch.amount : t.amount;
   if (kind !== 'adjustment' && amount <= 0) throw new AppError(422, 'bad_amount', 'Số tiền phải lớn hơn 0.', { amount: 'Phải lớn hơn 0' });
@@ -159,6 +171,7 @@ export function updateTx(tx, db, id, patch) {
 
 export function deleteTx(tx, db, id) {
   const t = getTx(db, id);
+  if (t.kind === 'rental_deposit' || t.kind === 'rental_refund') throw new AppError(409, 'rental_locked', 'Khoản cọc thuê thiết bị: xóa hoặc sửa ở mục Thuê thiết bị.');
   tx.softDelete('transactions', id);
   if (t.obligation_id) {
     const o = db.get('obligations', t.obligation_id);
@@ -282,8 +295,11 @@ export function resolveClient(tx, db, clientId, clientName) {
   return null;
 }
 export function saveClient(tx, db, data, id = null) {
-  if (id) { owned(db, 'clients', id, 'khách hàng'); tx.update('clients', id, { name: data.name, phone: data.phone ?? null, note: data.note ?? null }); }
-  else id = tx.insert('clients', { name: data.name, phone: data.phone ?? null, note: data.note ?? null }).id;
+  const name = data.name.trim();
+  const dup = db.live('clients').find(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase());
+  if (dup) throw new AppError(409, 'duplicate', 'Đã có khách tên này.', { name: 'Đã có khách tên này' });
+  if (id) { owned(db, 'clients', id, 'khách hàng'); tx.update('clients', id, { name, phone: data.phone ?? null, note: data.note ?? null, kind: data.kind ?? null }); }
+  else id = tx.insert('clients', { name, phone: data.phone ?? null, note: data.note ?? null, kind: data.kind ?? null }).id;
   tx.audit('client', id, 'save', data);
   return fe.stripPriv(db.get('clients', id));
 }
@@ -307,7 +323,11 @@ export function recentClients(db, limit = 12) {
   return [...out.values()].slice(0, limit);
 }
 
-export function deleteClient(tx, db, id) { owned(db, 'clients', id, 'khách hàng'); tx.softDelete('clients', id); }
+export function deleteClient(tx, db, id) {
+  owned(db, 'clients', id, 'khách hàng');
+  if (db.live('jobs').some(j => j.client_id === id)) throw new AppError(409, 'has_jobs', 'Khách này còn show. Xóa hoặc đổi khách của các show đó trước.');
+  tx.softDelete('clients', id);
+}
 
 // ---------- show ----------
 export const DEFAULT_SESSION_KIND = { video: 'shoot', video_edit: 'shoot', photo: 'photo', edit: 'edit', other: 'other' };
@@ -368,9 +388,11 @@ export function getJob(db, id, today) {
 export function createJob(tx, db, data, today) {
   const clientId = resolveClient(tx, db, data.client_id, data.client_name);
   if ((data.deposit || 0) > data.total_fee) throw new AppError(422, 'deposit_too_big', 'Tiền cọc không được lớn hơn tổng tiền công.', { deposit: 'Lớn hơn tổng công' });
+  const stage = data.stage || stageOfStatus(data.work_status || 'booked');
   const j = tx.insert('jobs', { title: data.title, client_id: clientId, work_type: data.work_type, work_date: data.work_date,
-    total_fee: data.total_fee, due_date: data.due_date ?? null, work_status: data.work_status || 'booked', location: data.location ?? null,
-    description: data.description ?? null, note: data.note ?? null });
+    total_fee: data.total_fee, due_date: data.due_date ?? null, work_status: statusOfStage(stage), stage, revisions: 0, location: data.location ?? null,
+    description: data.description ?? null, note: data.note ?? null, deliver_due: data.deliver_due ?? null, deliver_link: data.deliver_link ?? null,
+    delivered_at: stage === 'delivered' ? today : null });
   const sessions = data.sessions?.length ? data.sessions : [{ kind: DEFAULT_SESSION_KIND[data.work_type], date: data.work_date,
     start_time: data.start_time, end_time: data.end_time, location: data.location }];
   // Quay + dựng mà chỉ nhập một ngày: thêm ngày dựng là hôm sau (sửa lại được)
@@ -386,12 +408,18 @@ export function createJob(tx, db, data, today) {
 
 export function updateJob(tx, db, id, patch, today) {
   const job = owned(db, 'jobs', id, 'show');
-  if (job.work_status === 'cancelled' && (patch.total_fee != null || patch.work_status != null)) {
+  if (job.work_status === 'cancelled' && (patch.total_fee != null || patch.work_status != null || patch.stage != null)) {
     throw new AppError(409, 'cancelled', 'Show đã hủy, không thể đổi tiền công hoặc trạng thái.');
   }
   const set = {};
   for (const f of ['title', 'work_type', 'work_date', 'total_fee', 'work_status']) if (patch[f] != null) set[f] = patch[f];
-  for (const f of ['due_date', 'location', 'description', 'note']) if (f in patch) set[f] = patch[f];
+  for (const f of ['due_date', 'location', 'description', 'note', 'deliver_due', 'deliver_link']) if (f in patch) set[f] = patch[f];
+  // tiến độ: ưu tiên stage; work_status (kiểu cũ) được đổi sang stage tương ứng
+  const newStage = patch.stage || (patch.work_status != null ? (patch.work_status === 'in_progress' && job.stage && job.stage !== 'confirmed' && job.stage !== 'delivered' ? job.stage : stageOfStatus(patch.work_status)) : null);
+  if (newStage) {
+    set.stage = newStage; set.work_status = statusOfStage(newStage);
+    set.delivered_at = newStage === 'delivered' ? (job.delivered_at || today) : null;
+  }
   if ('client_id' in patch || 'client_name' in patch) set.client_id = resolveClient(tx, db, patch.client_id, patch.client_name);
   if (job.draft) set.draft = 0;  // show nháp từ Google Calendar: lưu form = đã xác nhận
   tx.update('jobs', id, set);

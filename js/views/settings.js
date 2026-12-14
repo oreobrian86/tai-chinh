@@ -5,8 +5,9 @@ import { THEMES, currentTheme, setTheme } from '../theme.js';
 import { changed, state } from '../state.js';
 import { busy, confirmDialog, field, formData, icon, options, sheet, showErrors, toast, toastErr } from '../ui.js';
 import { $, ACCOUNT_KINDS, formatMoneyInput, h, money, on, parseMoney } from '../util.js';
+import { ext, sendState } from '../timer.js';
 
-export async function settingsView(root) {
+export async function settingsView(root, params) {
   const [accounts, backups, settings] = await Promise.all([get('/api/accounts'), get('/api/backups').catch(() => []), get('/api/settings')]);
   const cats = state.categories;
   const info = runtime.store?.info?.() || {};
@@ -26,9 +27,24 @@ export async function settingsView(root) {
         <h3 class="mt">Thu khác</h3><div class="row wrap mt-xs">${cats.filter(c => c.kind === 'income').map(c => `<button class="chip cat-chip" data-cat="${h(c.id)}">${h(c.icon || '')} ${h(c.name)}</button>`).join('')}</div>
       </section>
 
-      <section class="panel"><div class="panel-head"><h2>Khách hàng, chủ show</h2></div>
-        ${state.clients.length ? `<div class="list">${state.clients.map(c => `<div class="item" data-client="${h(c.id)}"><span class="ic">👤</span><span><div class="t">${h(c.name)}</div><div class="s">${h(c.phone || '')}</div></span><span class="v"></span></div>`).join('')}</div>`
-          : '<p class="muted small">Khách được tự thêm khi bạn tạo show.</p>'}</section>
+      <section class="panel" id="focus"><div class="panel-head"><h2>Bấm giờ và tập trung</h2>${ext.installed ? '<span class="chip sage">Tiện ích đã cài</span>' : '<span class="chip amber">Chưa cài tiện ích</span>'}</div>
+        <div class="form">
+          <p class="small muted">Tiện ích cho Brave/Chrome trên máy tính: trong lúc bấm giờ, nó đo thời gian bạn mở các trang dưới đây (YouTube, Facebook…) và thời gian không đụng máy, rồi ghi vào lần bấm giờ đó. Lướt quá lâu thì nó nhắc. Thời gian bạn ở ngoài trình duyệt (Premiere, Lightroom…) được tính là đang làm.</p>
+          ${field('Trang tính là xao nhãng (mỗi dòng một trang)', `<textarea class="input" name="distract_sites" rows="5">${h((settings.distract_sites || []).join('\n'))}</textarea>`, 'Hay xem YouTube để học hoặc tìm nhạc thì có thể bỏ youtube.com khỏi danh sách.')}
+          <div class="two">
+            ${field('Nhắc khi lướt liên tục quá', `<select class="input" name="nudge_minutes">${options([[0, 'Không nhắc'], [2, '2 phút'], [3, '3 phút'], [5, '5 phút'], [10, '10 phút']], settings.nudge_minutes ?? 3)}</select>`)}
+            ${field('Pomodoro', `<select class="input" name="pomo">${options([['25/5', '25 phút làm, 5 phút nghỉ'], ['50/10', '50 phút làm, 10 phút nghỉ'], ['90/15', '90 phút làm, 15 phút nghỉ']], `${settings.pomodoro_work || 50}/${settings.pomodoro_break || 10}`)}</select>`)}
+          </div>
+          <label class="check"><input type="checkbox" name="block_on_pomodoro"${settings.block_on_pomodoro !== false ? ' checked' : ''}> Chặn các trang xao nhãng khi đang Pomodoro</label>
+          <label class="check"><input type="checkbox" name="block_on_timer"${settings.block_on_timer ? ' checked' : ''}> Chặn cả khi bấm giờ thường (không Pomodoro)</label>
+          <details class="more"${ext.installed ? '' : ' open'}><summary>Cách cài tiện ích (một lần, trên máy tính)</summary><ol class="small muted install-steps">
+            <li>Trong thư mục app (ví dụ <code>E:\\tai-chinh-web-v6</code>) có thư mục <b>extension</b>.</li>
+            <li>Mở Brave, gõ <code>brave://extensions</code> vào thanh địa chỉ (Chrome thì gõ <code>chrome://extensions</code>).</li>
+            <li>Bật <b>Developer mode</b> (Chế độ dành cho nhà phát triển) ở góc trên bên phải.</li>
+            <li>Bấm <b>Load unpacked</b> (Tải tiện ích đã giải nén), chọn thư mục <b>extension</b>.</li>
+            <li>Mở lại trang app này. Mục này hiện "Tiện ích đã cài" là xong.</li></ol>
+            <p class="small muted">Tiện ích chỉ chạy trên máy tính. Trên điện thoại, màn hình tập trung đếm số lần bạn rời app; muốn chặn hẳn thì bật <b>Chế độ tập trung</b> có sẵn của Android (Cài đặt → Sức khỏe kỹ thuật số).</p></details>
+        </div></section>
 
       <section class="panel"><div class="panel-head"><h2>Chế độ nền</h2></div>
         <div class="theme-grid">${THEMES.map(([k, l, c]) => `<button class="theme-opt" data-theme-opt="${k}" aria-pressed="${currentTheme() === k}">
@@ -93,7 +109,17 @@ export async function settingsView(root) {
   on(root, 'click', '[data-cat-new]', () => categoryForm());
   on(root, 'click', '[data-cat]', (e, el) => categoryForm(cats.find(c => c.id === el.dataset.cat)));
   on(root, 'click', '[data-client]', (e, el) => clientForm(state.clients.find(c => c.id === el.dataset.client)));
-  const save = async patchBody => { try { state.settings = await put('/api/settings', patchBody); toast('Đã lưu'); } catch (err) { toastErr(err); } };
+  const save = async patchBody => { try { state.settings = await put('/api/settings', patchBody); toast('Đã lưu'); sendState(); } catch (err) { toastErr(err); } };
+  $('[name=distract_sites]', root).addEventListener('change', e => {
+    const list = [...new Set(e.target.value.split(/[\s,]+/).map(x => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(x => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(x)))].slice(0, 60);
+    e.target.value = list.join('\n');
+    save({ distract_sites: list });
+  });
+  $('[name=nudge_minutes]', root).addEventListener('change', e => save({ nudge_minutes: Number(e.target.value) }));
+  $('[name=pomo]', root).addEventListener('change', e => { const [w, b] = e.target.value.split('/').map(Number); save({ pomodoro_work: w, pomodoro_break: b }); });
+  $('[name=block_on_pomodoro]', root).addEventListener('change', e => save({ block_on_pomodoro: e.target.checked }));
+  $('[name=block_on_timer]', root).addEventListener('change', e => save({ block_on_timer: e.target.checked }));
+  if (params?.[0] === 'focus') setTimeout(() => $('#focus', root)?.scrollIntoView({ block: 'start' }), 50);
   $('[name=lock_minutes]', root).addEventListener('change', e => save({ lock_minutes: Number(e.target.value) }));
   $('[name=exclude_one_off]', root).addEventListener('change', e => save({ exclude_one_off: e.target.checked }));
   $('[name=display_name]', root).addEventListener('change', e => save({ display_name: e.target.value }));

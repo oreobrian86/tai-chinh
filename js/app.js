@@ -6,7 +6,9 @@ import { DataSession, MemoryStore, SheetsStore } from './core/store.js';
 import { CalendarSync } from './core/gcal.js';
 import { seedDemo } from './demo.js';
 import { updateSettings } from './core/services.js';
-import { openQuickAdd } from './forms.js';
+import { openQuickAdd, openReconcile } from './forms.js';
+import { openTimer, refreshTimer, renderChip, sendState, startTicking, syncReports } from './timer.js';
+import { clientsView, clientView } from './views/clients.js';
 import * as google from './google.js';
 import { loadRefs, onChanged, state } from './state.js';
 import { icon, sheet, toast, toastErr } from './ui.js';
@@ -23,9 +25,9 @@ const app = document.getElementById('app');
 const DEMO = new URLSearchParams(location.search).has('demo');
 const ROUTES = {
   '': dashboardView, income: incomeView, job: jobView, expenses: expensesView, calendar: calendarView,
-  savings: savingsView, reports: reportsView, settings: settingsView,
+  savings: savingsView, reports: reportsView, settings: settingsView, clients: clientsView, client: clientView,
 };
-const NAV = [['', 'Tổng quan', 'home'], ['income', 'Thu nhập', 'income'], ['expenses', 'Chi tiêu', 'expense'],
+const NAV = [['', 'Tổng quan', 'home'], ['income', 'Thu nhập', 'income'], ['clients', 'Khách hàng', 'users'], ['expenses', 'Chi tiêu', 'expense'],
   ['calendar', 'Lịch làm việc', 'calendar'], ['savings', 'Tiết kiệm', 'savings'], ['reports', 'Báo cáo', 'reports'], ['settings', 'Cài đặt', 'settings']];
 const TABS = [['', 'Tổng quan', 'home'], ['expenses', 'Chi tiêu', 'expense'], null, ['calendar', 'Lịch', 'calendar'], 'more'];
 
@@ -92,11 +94,20 @@ async function start() {
   if (!started) {
     started = true;
     window.addEventListener('hashchange', () => render());
-    onChanged(() => { render({ keepScroll: true }); scheduleCalendarSync(); });
+    onChanged(() => { render({ keepScroll: true }); scheduleCalendarSync(); refreshTimer(); });
     onApi('unauth', () => reauthPrompt());
   }
   render();
   scheduleCalendarSync(500);
+  refreshTimer().then(() => { sendState(); syncReports(); });
+  startTicking();
+  // lối tắt khi nhấn giữ icon app trên Android (manifest "shortcuts"): ?a=expense | reconcile | timer
+  const a = new URLSearchParams(location.search).get('a');
+  if (a) {
+    const qs = new URLSearchParams(location.search); qs.delete('a');
+    history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash);
+    if (a === 'expense') openQuickAdd('expense'); else if (a === 'reconcile') openReconcile(); else if (a === 'timer') openTimer();
+  }
 }
 
 // ---------- tự đồng bộ Google Calendar (chạy ngầm) ----------
@@ -160,7 +171,7 @@ function shell() {
       <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="2" fill="#5F8370"/><path d="M6 7v10M18 7v10" stroke="#F6F5F0" stroke-width="1.5"/></svg></span>
         <span>${h(state.user?.display_name || 'Tài chính')}</span></div>
       <nav class="nav">${NAV.map(([r, l, i]) => `<a href="#/${r}" data-r="${r}">${icon(i)}${l}</a>`).join('')}</nav>
-      <div class="side-foot"><button class="btn ghost" data-eye></button><button class="btn ghost" data-lock>${icon('lock')}Khóa ứng dụng</button></div>
+      <div class="side-foot"><button class="btn ghost" data-timer-open>${icon('clock')}Bấm giờ</button><button class="btn ghost" data-eye></button><button class="btn ghost" data-lock>${icon('lock')}Khóa ứng dụng</button></div>
     </aside>
     <main class="main" id="view" tabindex="-1"></main>
     <nav class="tabbar" aria-label="Điều hướng nhanh">${TABS.map(t => t === 'more' ? `<button data-more>${icon('menu')}Thêm</button>`
@@ -171,9 +182,11 @@ function shell() {
   on(app, 'click', '.tabbar [data-add], .fab[data-add]', () => openQuickAdd());  // chỉ nút của khung app; nút trong trang tự xử lý
   on(app, 'click', '[data-eye]', () => togglePrivacy());
   on(app, 'click', '[data-lock]', () => lockNow());
+  on(app, 'click', '[data-timer-open]', () => openTimer());
   on(app, 'click', '[data-more]', () => sheet('Mục khác', `<nav class="list more-menu">
-      ${[['income', 'Thu nhập và show', 'income'], ['income/receivables', 'Công nợ cần thu', 'income'], ['savings', 'Tiết kiệm', 'savings'],
-         ['reports', 'Báo cáo', 'reports'], ['expenses/obligations', 'Khoản phải trả', 'expense'], ['settings', 'Cài đặt và sao lưu', 'settings']]
+      ${[['income', 'Thu nhập và show', 'income'], ['clients', 'Khách hàng', 'users'], ['income/receivables', 'Công nợ cần thu', 'income'],
+         ['expenses/rentals', 'Thuê thiết bị', 'box'], ['expenses/obligations', 'Khoản phải trả', 'expense'], ['savings', 'Tiết kiệm', 'savings'],
+         ['reports', 'Báo cáo', 'reports'], ['settings', 'Cài đặt và sao lưu', 'settings']]
         .map(([r, l, i]) => `<a class="item" href="#/${r}"><span class="ic">${icon(i)}</span><span class="t">${l}</span><span></span></a>`).join('')}
       <button class="item" data-lock-m><span class="ic">${icon('lock')}</span><span class="t">Khóa ứng dụng</span><span></span></button></nav>`, {
     onMount(root, close) {
@@ -189,7 +202,7 @@ async function render({ keepScroll = false } = {}) {
   if (!view) return;
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const name = ROUTES[parts[0]] ? parts[0] : '';
-  const navKey = name === 'job' ? 'income' : name;
+  const navKey = name === 'job' ? 'income' : name === 'client' ? 'clients' : name;
   $$('[data-r]').forEach(a => { if (a.dataset.r === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const seq = ++renderSeq;
   const y = window.scrollY;
@@ -227,8 +240,10 @@ function lockNow() {
   if (runtime.demo) { toast('Chế độ dùng thử không có khóa'); return; }
   google.forget();
   runtime.session.db = new runtime.session.db.constructor();  // xóa dữ liệu khỏi bộ nhớ
+  document.querySelector('.focus-screen')?.remove();
   runtime.session.loadedAt = 0;
   loginScreen({ locked: true });
+  renderChip();
 }
 window.addEventListener('app-lock', lockNow);
 

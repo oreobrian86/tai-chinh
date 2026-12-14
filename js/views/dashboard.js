@@ -1,6 +1,8 @@
 import { get } from '../api.js';
 import { C, groupedBars, lineChart } from '../charts.js';
-import { openPaymentForm } from '../forms.js';
+import { openPaymentForm, openReconcile } from '../forms.js';
+import { stageLabel } from '../core/stages.js';
+import { hm, openTimer, TIME_KINDS } from '../timer.js';
 import { empty } from '../ui.js';
 import { addDays, daysBetween, dm, h, money, monthShort, niceDate, privacy, SESSION_KINDS, short, WORK_TYPES } from '../util.js';
 import { icon } from '../ui.js';
@@ -60,15 +62,37 @@ export async function dashboardView(root) {
       <div class="hero-amount${f.available < 0 ? ' neg' : ''}">${money(f.available, { unit: false })}<span class="cur">đ</span></div>
       <p class="hero-sub">Mỗi ngày nên tiêu tối đa <b>${money(f.safe_daily)}</b> ${f.period_end === f.month_end ? 'đến hết tháng' : `đến hết ${h(dm(f.period_end))}`} (còn ${f.days_left_period} ngày). Tuần này còn <b>${money(f.weekly_allowance)}</b>.</p>
       ${runway(f, d)}
+      <div class="row wrap hero-work"><button class="btn sm ghost" data-timer>${icon('clock')}${d.timer.running ? `Đang ${h(TIME_KINDS[d.timer.running.kind].toLowerCase())}${d.timer.running.job_title ? `: ${h(d.timer.running.job_title)}` : ''}` : 'Bấm giờ làm việc'}</button>
+        <span class="small muted">Hôm nay đã làm <b>${hm(d.timer.today_min)}</b>, tuần này ${hm(d.timer.week_min)}</span>
+        <span class="spacer"></span><button class="btn sm ghost" data-recon>Chốt số dư</button></div>
     </section>
 
     ${d.warnings.map(w => `<${w.href ? `a href="${h(w.href)}"` : 'div'} class="notice ${w.level === 'danger' ? 'danger' : w.level === 'warn' ? 'warn' : ''}">${h(privacy.on ? w.text.replace(/[\d.]+đ/g, '••••••đ') : w.text)}</${w.href ? 'a' : 'div'}>`).join('')}
 
     <div class="figures">
-      <div class="fig"><div class="k">Số dư thực có</div><div class="v">${money(f.balance)}</div><div class="n">${d.accounts.filter(a => !a.archived).length} tài khoản</div></div>
+      <div class="fig"><div class="k">Số dư thực có</div><div class="v">${money(f.balance)}</div><div class="n">${d.accounts.filter(a => !a.archived).length} tài khoản${d.rentals.deposits_held ? `. Đang cọc thiết bị ${short(d.rentals.deposits_held)} (sẽ về lại)` : ''}</div></div>
       <a class="fig" href="#/income/receivables"><div class="k">Công nợ cần thu</div><div class="v">${money(f.receivables)}</div><div class="n">Show đã làm xong, khách chưa trả đủ.${f.expected_income ? ` Dự kiến thêm ${short(f.expected_income)} từ show chưa làm.` : ''}</div></a>
       <div class="fig"><div class="k">Đang dành tiết kiệm</div><div class="v">${money(f.reserved_goals + f.emergency_fund)}</div><div class="n">${f.emergency_fund ? `Dự phòng ${short(f.emergency_fund)}` : 'Mục tiêu và quỹ dự phòng'}</div></div>
       <div class="fig"><div class="k">Sắp phải trả</div><div class="v">${money(f.obligations_due)}</div><div class="n">Đến ${h(dm(f.obligations_until))}</div></div>
+    </div>
+
+    <div class="grid g2">
+      <section class="panel">
+        <div class="panel-head"><h2>Hạn giao, hậu kỳ</h2><a class="btn sm ghost" href="#/income">Show</a></div>
+        ${d.deliveries.length ? `<div class="list">${d.deliveries.map(x => `<a class="item" href="#/job/${h(x.id)}">
+            <span class="ic">${x.stage === 'revising' ? '🔁' : x.stage === 'draft_sent' ? '📤' : x.stage === 'confirmed' ? '📌' : '✂️'}</span>
+            <span><div class="t">${h(x.title)}</div><div class="s">${h(x.stage === 'revising' ? `Đang sửa lần ${x.revisions}` : stageLabel(x.stage, x.work_type))}${x.client_name ? `, ${h(x.client_name)}` : ''}</div></span>
+            <span class="v small">${x.due ? (x.late_days ? `<span class="chip danger">Trễ ${x.late_days} ngày</span>` : x.days_left === 0 ? '<span class="chip amber">Hôm nay</span>' : `Còn ${x.days_left} ngày`) : '<span class="faint">Chưa đặt hạn</span>'}</span></a>`).join('')}</div>`
+          : empty('🎞', 'Không có show nào đang chờ bàn giao.')}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Lịch 2 tuần tới</h2><a class="btn sm ghost" href="#/calendar">Xem lịch</a></div>
+        ${d.upcoming.length ? `<div class="list">${d.upcoming.map(s => `<a class="item" href="#/job/${h(s.job_id)}">
+            <span class="ic">${s.kind === 'deadline' ? '⚑' : s.kind === 'edit' ? '✂️' : s.kind === 'photo' ? '📷' : '🎥'}</span>
+            <span><div class="t">${h(s.title)}</div><div class="s">${h(SESSION_KINDS[s.kind])}${s.start_time ? `, ${h(s.start_time)}–${h(s.end_time || '')}` : ''}${s.client_name ? `, ${h(s.client_name)}` : ''}</div></span>
+            <span class="v small">${h(niceDate(s.date))}</span></a>`).join('')}</div>`
+          : empty('🗓', 'Chưa có lịch làm việc sắp tới.')}
+      </section>
     </div>
 
     <div class="grid g2">
@@ -126,14 +150,6 @@ export async function dashboardView(root) {
 
     <div class="grid g2">
       <section class="panel">
-        <div class="panel-head"><h2>Lịch 2 tuần tới</h2><a class="btn sm ghost" href="#/calendar">Xem lịch</a></div>
-        ${d.upcoming.length ? `<div class="list">${d.upcoming.map(s => `<a class="item" href="#/job/${h(s.job_id)}">
-            <span class="ic">${s.kind === 'deadline' ? '⚑' : s.kind === 'edit' ? '✂️' : s.kind === 'photo' ? '📷' : '🎥'}</span>
-            <span><div class="t">${h(s.title)}</div><div class="s">${h(SESSION_KINDS[s.kind])}${s.start_time ? `, ${h(s.start_time)}–${h(s.end_time || '')}` : ''}${s.client_name ? `, ${h(s.client_name)}` : ''}</div></span>
-            <span class="v small">${h(niceDate(s.date))}</span></a>`).join('')}</div>`
-          : empty('🗓', 'Chưa có lịch làm việc sắp tới.')}
-      </section>
-      <section class="panel">
         <div class="panel-head"><h2>Khách đang nợ</h2><a class="btn sm ghost" href="#/income/receivables">Công nợ</a></div>
         ${d.receivables.top.length ? `<div class="list">${d.receivables.top.map(c => `<a class="item" href="#/income/receivables">
             <span class="ic">👤</span><span><div class="t">${h(c.client_name)}</div>
@@ -145,4 +161,6 @@ export async function dashboardView(root) {
     </div>
   </div>`;
   root.querySelector('[data-pay]')?.addEventListener('click', () => openPaymentForm(null));
+  root.querySelector('[data-timer]').addEventListener('click', () => openTimer());
+  root.querySelector('[data-recon]').addEventListener('click', () => openReconcile());
 }

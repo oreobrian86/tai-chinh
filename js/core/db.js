@@ -6,10 +6,10 @@ const META = ['created_at', 'updated_at', 'deleted_at', 'version'];
 
 export const SCHEMA = {
   accounts: ['id', 'name', 'kind', 'archived', 'sort', ...META],
-  clients: ['id', 'name', 'phone', 'note', ...META],
+  clients: ['id', 'name', 'phone', 'note', 'kind', ...META],
   categories: ['id', 'name', 'kind', 'icon', 'color', 'sort', 'is_system', ...META],
   jobs: ['id', 'title', 'client_id', 'work_type', 'work_date', 'total_fee', 'due_date', 'work_status', 'cancel_policy',
-    'location', 'description', 'note', 'draft', 'gcal_src', 'gcal_h', ...META],
+    'location', 'description', 'note', 'draft', 'gcal_src', 'gcal_h', 'stage', 'revisions', 'deliver_due', 'deliver_link', 'delivered_at', ...META],
   job_sessions: ['id', 'job_id', 'kind', 'date', 'start_time', 'end_time', 'location', 'note', 'gcal', ...META],
   day_offs: ['id', 'date', 'note', ...META],
   transactions: ['id', 'kind', 'date', 'description', 'category_id', 'job_id', 'obligation_id', 'is_one_off',
@@ -22,10 +22,16 @@ export const SCHEMA = {
   import_batches: ['id', 'filename', 'row_count', 'imported_count', 'skipped_count', 'status', ...META],
   settings: ['id', 'value', ...META],
   audit_log: ['id', 'at', 'entity', 'entity_id', 'action', 'data_json', ...META],
+  // giờ làm: bấm giờ hoặc nhập tay; đang chạy = ended_at trống
+  time_logs: ['id', 'job_id', 'kind', 'date', 'started_at', 'ended_at', 'minutes', 'note', 'source',
+    'distract_min', 'idle_min', 'distract_json', 'away_count', ...META],
+  // thuê thiết bị
+  rentals: ['id', 'job_id', 'shop', 'items', 'rent_from', 'rent_to', 'fee', 'deposit', 'account_id', 'fee_tx_id', 'deposit_tx_id',
+    'returned_at', 'deposit_back', 'refund_tx_id', 'note', ...META],
 };
 
 /** Cột kiểu số (tiền là số nguyên VNĐ; cờ đúng/sai lưu 0/1). */
-export const NUMERIC = new Set(['installments', 'installment_no', 'due_day', 'draft', 'gcal', 'archived', 'sort', 'is_system', 'total_fee', 'is_one_off', 'amount', 'target_amount',
+export const NUMERIC = new Set(['installments', 'installment_no', 'due_day', 'revisions', 'minutes', 'distract_min', 'idle_min', 'away_count', 'fee', 'deposit', 'deposit_back', 'draft', 'gcal', 'archived', 'sort', 'is_system', 'total_fee', 'is_one_off', 'amount', 'target_amount',
   'monthly_plan', 'is_emergency', 'row_count', 'imported_count', 'skipped_count', 'version']);
 
 export const TABLES = Object.keys(SCHEMA);

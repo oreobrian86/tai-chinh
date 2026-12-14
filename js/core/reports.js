@@ -3,7 +3,7 @@ import * as fe from './finance.js';
 import { TABLES } from './db.js';
 
 export const KIND_LABEL = { job_payment: 'Tiền show', job_refund: 'Hoàn cọc', other_income: 'Thu khác', expense: 'Chi',
-  transfer: 'Chuyển khoản', adjustment: 'Điều chỉnh' };
+  transfer: 'Chuyển khoản', adjustment: 'Điều chỉnh', rental_deposit: 'Cọc thuê thiết bị', rental_refund: 'Nhận lại cọc thiết bị' };
 
 export function monthsBack(today, n) {
   const [start] = fe.monthBounds(today);

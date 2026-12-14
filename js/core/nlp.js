@@ -63,7 +63,7 @@ const DEBT = /\b(tra gop|tra sau|gop|paylater|spaylater|shopee ?later|kredivo|cr
  * type: expense | other_income | job | payment | obligation | unknown
  */
 export function parseQuick(text, ctx) {
-  return String(text || '').normalize('NFC').split(/\r?\n|;/).map(l => l.trim()).filter(Boolean).slice(0, 50).map(l => parseLine(l, ctx));
+  return String(text || '').normalize('NFC').split(/\r?\n|;/).map(l => l.trim()).filter(Boolean).slice(0, 50).map(l => parseTimeLine(l, ctx) || parseLine(l, ctx));
 }
 
 function nearestYear(today, m, d) {
@@ -308,3 +308,47 @@ function clean(orig, f) {
   return out;
 }
 const dmy = s => `${s.slice(8)}/${s.slice(5, 7)}`;
+
+// ---------- giờ làm: "dựng cưới Linh 3h", "tự học AE 1h30", "hôm qua chỉnh ảnh kỷ yếu 90 phút" ----------
+const TIME_VERB = [
+  ['retouch', /\b(chinh anh|chinh mau anh|retouch|blend|hau ky anh|lam anh|chon anh)\b/],
+  ['study', /\b(tu hoc|hoc|luyen|xem tutorial|tutorial|khoa hoc|course)\b/],
+  ['personal', /\b(portfolio|kenh rieng|du an rieng|lam kenh|vlog rieng|du an ca nhan)\b/],
+  ['edit', /\b(dung|edit|hau ky|cat ghep|render|xuat file|color|chinh mau|sua clip|sua video)\b/],
+  ['shoot', /\b(quay)\b/],
+  ['photo', /\b(chup)\b/],
+];
+const DUR = /\b(\d{1,2})(?:[.,](\d))?\s*(?:h|tieng|gio)(?:\s*(\d{1,2})\s*(?:p|phut)?)?(?!\s*[-:]?\s*\d{1,2}\s*h)\b|\b(\d{1,3})\s*(?:p|phut)\b/;
+const TIME_LABEL = { shoot: 'quay', photo: 'chụp', edit: 'dựng', retouch: 'chỉnh ảnh', study: 'tự học', personal: 'dự án riêng' };
+
+export function parseTimeLine(line, ctx) {
+  const f = fold(line.toLowerCase());
+  if (/\d\s*(k|tr|trieu|nghin|ngan|ty|cu)\b|\d{4,}/.test(f)) return null;          // có số tiền → không phải dòng giờ làm
+  if (/\b\d{1,2}\s*[h:g]\s*\d{0,2}\s*(-|den|toi)\s*\d{1,2}/.test(f)) return null;    // "6h-12h": giờ lịch, không phải thời lượng
+  const verb = TIME_VERB.find(([, re]) => re.test(f));
+  const d = DUR.exec(f);
+  if (!verb || !d) return null;
+  const minutes = d[4] ? +d[4] : (+d[1]) * 60 + (d[2] ? +d[2] * 6 : 0) + (d[3] ? +d[3] : 0);
+  if (!(minutes >= 1 && minutes <= 1440)) return null;
+  let date = ctx.today;
+  const dm = /\b(\d{1,2})[/-](\d{1,2})\b/.exec(f);
+  if (dm) date = nearestYear(ctx.today, +dm[2], +dm[1]) || date;
+  else if (/\bhom qua\b/.test(f)) date = fe.addDays(ctx.today, -1);
+  else if (/\bhom kia\b/.test(f)) date = fe.addDays(ctx.today, -2);
+  let kind = verb[0];
+  let job = null;
+  const jobs = (ctx.allJobs || []).filter(j => j.work_date <= fe.addDays(ctx.today, 30));
+  if (kind !== 'study' && kind !== 'personal') {
+    // tìm show: theo tên khách hoặc phần riêng của tên show; ưu tiên show chưa bàn giao, gần nhất
+    const lf = f0(line);
+    const scored = jobs.map(j => ({ j, s: Math.max(matchLen(lf, j.title), j.client_name ? matchLen(lf, j.client_name) : 0) })).filter(x => x.s)
+      .sort((a, b) => b.s - a.s || (a.j.stage === 'delivered') - (b.j.stage === 'delivered') || b.j.work_date.localeCompare(a.j.work_date));
+    job = scored[0]?.j || null;
+  }
+  const warnings = [];
+  if (!job && kind !== 'study' && kind !== 'personal') { kind = 'personal'; warnings.push('Không tìm thấy show khớp, sẽ ghi là dự án riêng. Bấm "Sửa rồi lưu" để chọn show.'); }
+  const hm = `${Math.floor(minutes / 60) ? Math.floor(minutes / 60) + ' giờ ' : ''}${minutes % 60 ? (minutes % 60) + ' phút' : ''}`.trim();
+  return { line, type: 'time', ok: true, warnings,
+    data: { job_id: job?.id || null, kind, date, minutes, note: null },
+    summary: `${hm} ${TIME_LABEL[kind]}${job ? `: ${job.title}` : ''}, ${dmy(date)}` };
+}

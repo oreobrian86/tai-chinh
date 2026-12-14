@@ -553,3 +553,94 @@ a.fig:hover .k { color: var(--ink); text-decoration: underline; }
   .chart .lbl { font-size: 12.5px; }
   .w-auto.input[type=month] { flex: 1 1 100%; }
 }
+
+/* ---- 12/2026: bấm giờ, tiến độ, chốt số dư, thuê thiết bị, khách hàng ---- */
+.grow { flex: 1 1 auto; }
+.sage-fg { color: var(--sage-fg); }
+.align-end { align-self: end; padding-bottom: 10px; }
+.toast { display: flex; align-items: center; gap: 12px; }
+.toast-act { background: transparent; border: 1px solid currentColor; color: inherit; border-radius: 8px; padding: 4px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+
+/* ô đồng hồ */
+.timer-chip { position: fixed; z-index: 60; left: calc(var(--nav-w) + 24px); bottom: 24px; display: inline-flex; align-items: center; gap: 8px; max-width: min(460px, calc(100vw - 32px));
+  padding: 9px 16px; border-radius: 999px; border: 0; background: var(--ink); color: var(--on-ink); font: 500 14px var(--font); box-shadow: 0 10px 30px -10px var(--shadow-strong); cursor: pointer; }
+.timer-chip svg { width: 18px; height: 18px; flex: none; }
+.timer-chip .tc-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.timer-chip b { font-variant-numeric: tabular-nums; flex: none; }
+.timer-chip .rec { width: 9px; height: 9px; border-radius: 50%; background: #E0645B; flex: none; animation: tc-blink 1.6s infinite; }
+.timer-chip.idle { background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 18px -10px var(--shadow-strong); }
+.timer-chip.brk { background: var(--sage); }
+.timer-chip.warn { background: var(--amber); color: #1d1a12; }
+@keyframes tc-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .timer-chip .rec { animation: none; } }
+@media (max-width: 860px) {
+  .timer-chip { left: 12px; right: auto; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom, 0px)); padding: 7px 12px; font-size: 13px; }
+  .timer-chip.idle { display: none; }
+  .toast-host { bottom: calc(var(--tab-h) + 64px); }
+}
+.timer-big { text-align: center; padding: 6px 0; }
+.big-clock { font-size: 44px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+/* màn hình tập trung */
+.focus-screen { position: fixed; inset: 0; z-index: 90; background: #141a17; color: #EDEBE4; display: grid; place-items: center; padding: 24px; }
+.focus-screen.brk { background: #1d2a23; }
+.fs-inner { text-align: center; max-width: 640px; width: 100%; }
+.fs-task { font-size: 16px; opacity: .8; }
+.fs-phase { margin-top: 18px; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+.fs-clock { font-size: clamp(72px, 18vw, 150px); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; margin: 6px 0; }
+.fs-sub { opacity: .7; }
+.fs-actions { justify-content: center; margin-top: 28px; }
+.focus-screen .btn { background: rgba(255,255,255,.08); color: #EDEBE4; border-color: rgba(255,255,255,.15); }
+.focus-screen .btn.primary { background: #EDEBE4; color: #141a17; }
+.focus-screen .input { background: rgba(255,255,255,.08); color: #EDEBE4; border-color: rgba(255,255,255,.15); }
+.focus-screen .input option { color: #000; }
+.fs-hint { margin-top: 22px; opacity: .5; }
+
+/* tiến độ show */
+.stage-panel { padding-top: 16px; padding-bottom: 14px; }
+.stepper { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.step { flex: 1 1 0; min-width: 92px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border-radius: 12px; background: var(--surface-2); color: var(--ink-3); font-size: 13px; }
+.step i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); font-weight: 650; font-size: 12px; }
+.step.done { color: var(--sage-fg); background: var(--sage-2); }
+.step.done i { background: var(--sage); color: #fff; }
+.step.cur { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); font-weight: 600; }
+.step.cur i { background: var(--ink); color: var(--on-ink); }
+.chip.stage-confirmed { background: var(--surface-2); color: var(--ink-2); }
+.chip.stage-shot, .chip.stage-editing { background: var(--grape-2); color: var(--grape-fg); }
+.chip.stage-draft_sent { background: var(--mist-2); color: var(--mist-fg); }
+.chip.stage-revising { background: var(--amber-2); color: var(--amber-fg); }
+.chip.stage-delivered { background: var(--sage-2); color: var(--sage-fg); }
+.item .v small { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+h3.row { display: flex; align-items: center; gap: 6px; }
+h3.row .btn { font-weight: 500; }
+
+/* khoản hay chi, chốt số dư, tin nhắn */
+.freq:empty { display: none; }
+.freq { margin-bottom: 12px; }
+.freq-chips { margin-top: 6px; gap: 6px; }
+.freq-chip { cursor: pointer; border: 1px solid var(--line); background: var(--surface); padding: 7px 11px; font-size: 13.5px; }
+.freq-chip b { margin-left: 2px; }
+.freq-chip:active { transform: scale(.97); }
+.recon-row { display: grid; grid-template-columns: 1fr minmax(120px, 170px); gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.recon-row .recon-diff { grid-column: 1 / -1; text-align: right; min-height: 0; }
+.recon-diff:empty { display: none; }
+.msg-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.msg-text { margin-top: 8px; font-size: 14px; line-height: 1.45; }
+.hero-work { margin-top: 14px; gap: 10px; }
+.install-steps { padding-left: 20px; line-height: 1.6; }
+.install-steps code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.qa-seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.qa-seg::-webkit-scrollbar { display: none; }
+.qa-seg button { flex: 1 0 auto; }
+
+body:has(.overlay) .timer-chip { display: none; }
+h3.row { white-space: nowrap; flex-wrap: wrap; row-gap: 4px; }
+@media (max-width: 860px) {
+  .freq-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .freq-chips::-webkit-scrollbar { display: none; }
+  .freq-chip { flex: none; }
+}
+
+/* ô đồng hồ: chỉ hiện khi đang chạy; máy tính đặt phía trên nút Thêm nhanh */
+.timer-chip.idle { display: none; }
+@media (min-width: 861px) { .timer-chip { left: auto; right: 28px; bottom: 92px; } }

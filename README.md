@@ -77,6 +77,9 @@ Chi tiêu → Nhập từ file. Chỉ nhận **CSV**. Với file Excel, mở b�
 index.html, config.js      Trang chính, cấu hình Client ID
 css/app.css                Giao diện
 js/core/finance.js         NƠI DUY NHẤT chứa công thức tiền
+js/core/work.js            Tiến độ show, giờ làm, thuê thiết bị, khách hàng, chốt số dư
+js/timer.js                Bấm giờ, Pomodoro, màn hình tập trung, nối với tiện ích
+extension/                 Tiện ích trình duyệt (cài riêng trên máy tính)
 js/core/services.js        Nghiệp vụ: show, giao dịch, tiết kiệm, lịch…
 js/core/store.js           Đọc/ghi Google Sheet (mỗi lần ghi là một lệnh nguyên khối)
 js/core/router.js          "Máy chủ" chạy ngay trong trình duyệt
@@ -107,6 +110,39 @@ Chạy kiểm thử (cần Node.js 20+): `node --test tests/*.test.mjs`. Thư m�
 
 Bấm **Thêm nhanh → Gõ câu**, mỗi dòng một việc, ví dụ `ăn trưa 45k`, `15/12 quay cưới Linh 6tr5 cọc 2tr`, `anh Minh ck 2tr`, `wifi 220k hàng tháng ngày 5`. App đọc ngay trên máy (không gửi chữ đi đâu), cho xem trước rồi mới lưu.
 
+
+## Tính năng mới (bản 14/12/2026, đợt 2)
+
+**Ghi chi lặt vặt không cần nhớ**
+- **Chốt số dư** (Tổng quan, Chi tiêu, hoặc Thêm nhanh): nhập số tiền thật đang có, phần thiếu so với app tự ghi thành "Chi lặt vặt chưa ghi".
+- **Khoản hay chi**: các nút như "Cà phê 30k" ở đầu trang Chi tiêu và tab Chi. Chạm một lần là lưu, có nút Hoàn tác.
+- **Lối tắt Android**: nhấn giữ icon app trên màn hình chính → Ghi chi / Bấm giờ / Chốt số dư. Nếu đã cài app từ trước, có thể phải gỡ icon và thêm lại vào màn hình chính thì lối tắt mới hiện.
+
+**Tiến độ show**: Đã chốt → Đã quay → Đang dựng → Đã gửi bản nháp → (Khách yêu cầu sửa) → Đã bàn giao. Quay riêng hoặc dựng riêng thì bỏ bớt bước. **Đã bàn giao** mới chuyển phần khách chưa trả thành công nợ. Có ô hạn giao file và link bàn giao; Tổng quan có mục "Hạn giao, hậu kỳ". Buổi quay trên Google Calendar được nhắc trước 1 ngày và trước 2 tiếng.
+
+**Chi phí, lãi, tin nhắn**: trang show có chi phí (thuê người phụ, xăng xe…), lãi thật, lãi mỗi giờ, và nút "Tin nhắn cho khách" (xác nhận lịch, báo đã giao file, nhắc thanh toán) để sao chép vào Zalo.
+
+**Thuê thiết bị** (Chi tiêu → Thuê thiết bị, hoặc trong trang show): tiền thuê là chi phí của show, tiền cọc là tiền sẽ về lại (không tính là chi tiêu). Trả máy thì ghi cọc nhận lại; phần shop giữ (trễ, hư) thành chi phí. Hạn trả được nhắc ở Tổng quan và Google Calendar.
+
+**Khách hàng**: trang riêng, phân loại agency / chủ show / khách lẻ, số show, tổng tiền công, đang nợ, lãi mỗi giờ; bấm vào khách để xem các show, gọi hoặc mở Zalo.
+
+**Bấm giờ làm việc**: nút Bấm giờ (thanh bên, Tổng quan, trang show, Thêm nhanh). Bấm trên máy tính, dừng trên điện thoại được. Quên bấm thì nhập tay, hoặc gõ câu `dựng cưới Linh 3h`, `tự học AE 1h30`. Giờ quay có trong lịch được tính tự động. Báo cáo có "Hiệu quả theo giờ": lãi mỗi giờ theo loại việc, theo khách, và gợi ý báo giá.
+
+**Tập trung**: Pomodoro, màn hình tập trung, tiếng mưa/ồn nền. Màn hình tập trung đếm số lần rời app (dùng được cả trên điện thoại).
+
+### Tiện ích trình duyệt (máy tính): biết bạn có lướt YouTube, Facebook… khi đang dựng
+
+Thư mục `extension` là tiện ích cho Brave/Chrome. Trong lúc bấm giờ, nó ghi lại: thời gian ở ngoài trình duyệt (đang dựng trong Premiere, chỉnh ảnh trong Lightroom… → tính là làm việc), thời gian mở các trang xao nhãng, và thời gian không đụng chuột/phím. Lướt liên tục quá 3 phút thì nó hiện thông báo nhắc. Khi bật Pomodoro, nó chặn các trang xao nhãng (có nút "mở tạm 5 phút"). Danh sách trang và các lựa chọn chỉnh ở **Cài đặt → Bấm giờ và tập trung**.
+
+Cài một lần:
+1. Mở Brave, gõ `brave://extensions` (Chrome: `chrome://extensions`).
+2. Bật **Developer mode** ở góc trên bên phải.
+3. Bấm **Load unpacked**, chọn thư mục `extension` trong thư mục app (ví dụ `E:\tai-chinh-web-v6\extension`).
+4. Mở lại app. Cài đặt → Bấm giờ và tập trung hiện "Tiện ích đã cài" là xong.
+
+Tiện ích chỉ chạy trên trang `https://oreobrian86.github.io/tai-chinh/`. Nếu bạn đổi địa chỉ app, sửa dòng `matches` trong `extension/manifest.json` cho đúng, rồi bấm nút tải lại tiện ích. Dữ liệu tiện ích chỉ nằm trong trình duyệt, tự xóa sau 7 ngày; app chỉ lưu số phút và tên trang (không lưu lịch sử duyệt web chi tiết). Thư mục `extension` không cần tải lên GitHub (tải lên cũng không sao).
+
+Trên điện thoại không cài được tiện ích. Muốn chặn hẳn, bật **Chế độ tập trung** có sẵn của Android (Cài đặt → Sức khỏe kỹ thuật số và quyền kiểm soát của cha mẹ).
 
 ## Thay đổi bản 14/12/2026
 

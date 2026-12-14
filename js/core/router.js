@@ -4,6 +4,7 @@ import * as fe from './finance.js';
 import * as imp from './importer.js';
 import * as rp from './reports.js';
 import * as sv from './services.js';
+import * as wk from './work.js';
 import { AppError } from './store.js';
 import { S, parse } from './validate.js';
 import { parseQuick } from './nlp.js';
@@ -18,9 +19,10 @@ const checkDates = (...ds) => ds.forEach(d => { if (!fe.isValidDate(d)) throw ne
 
 export class Api {
   /** session: DataSession; today(): chuỗi ngày hôm nay (cho phép giả lập khi kiểm thử). */
-  constructor(session, { today = localToday, backups = null, calendar = null, appUrl = '' } = {}) {
+  constructor(session, { today = localToday, now = () => Date.now(), backups = null, calendar = null, appUrl = '' } = {}) {
     this.s = session;
     this.today = today;
+    this.now = now;
     this.backups = backups;
     this.calendar = calendar;
     this.appUrl = appUrl;
@@ -92,16 +94,22 @@ export class Api {
       // show đã qua ngày làm (buổi cuối) mà chưa bấm "Đã làm xong": tiền của nó vẫn nằm ở "dự kiến"
       const lastDay = new Map();
       for (const s of db.live('job_sessions')) if (!lastDay.has(s.job_id) || s.date > lastDay.get(s.job_id)) lastDay.set(s.job_id, s.date);
-      const stale = [...jobs.values()].filter(j => (j.work_status === 'booked' || j.work_status === 'in_progress') && !j.draft
-        && (lastDay.get(j.id) || j.work_date) < today);
-      if (stale.length) warnings.push({ level: 'info', href: '#/income/receivables', text: `Có ${stale.length} show đã qua ngày làm nhưng chưa đánh dấu "Đã làm xong". Đánh dấu để chuyển tiền còn thiếu sang công nợ.` });
+      const stale = [...jobs.values()].filter(j => j.stage === 'confirmed' && !j.draft && (lastDay.get(j.id) || j.work_date) < today);
+      if (stale.length) warnings.push({ level: 'info', href: '#/income', text: `Có ${stale.length} show đã qua ngày làm nhưng vẫn ở bước "Đã chốt". Cập nhật tiến độ (đã quay, đang dựng, đã bàn giao…) để app tính công nợ đúng.` });
       for (const o of obl.due_soon.slice(0, 4)) {
         const period = o.kind === 'debt' && o.installments > 1 ? ` kỳ ${o.installment_no}/${o.installments}` : '';
         warnings.push({ level: o.overdue ? 'danger' : 'warn', href: '#/expenses/obligations',
           text: `${o.overdue ? 'Quá hạn' : 'Sắp đến hạn'}: ${o.name}${period}, ${new Intl.NumberFormat('vi-VN').format(o.amount)}đ, hạn ${o.due_date.slice(8)}/${o.due_date.slice(5, 7)}.` });
       }
       if (rec.overdue_total > 0) warnings.push({ level: 'warn', text: `Có ${new Intl.NumberFormat('vi-VN').format(rec.overdue_total)}đ công nợ đã quá hạn.` });
-      return { today, forecast: fc,
+      const rent = wk.rentalSummary(db, today);
+      for (const r of rent.active.filter(r => r.rent_to <= fe.addDays(today, 1))) {
+        warnings.push({ level: r.status === 'overdue' ? 'danger' : 'warn', href: '#/expenses/rentals',
+          text: `${r.status === 'overdue' ? `Trễ hạn trả thiết bị ${r.late_days} ngày` : r.rent_to === today ? 'Hôm nay trả thiết bị' : 'Mai trả thiết bị'}: ${r.items}${r.shop ? ` (${r.shop})` : ''}.` });
+      }
+      const tm = wk.timerState(db, today, this.now());
+      return { today, forecast: fc, deliveries: wk.deliveries(db, today).slice(0, 6), timer: tm,
+        rentals: { deposits_held: rent.deposits_held, active: rent.active.length },
         month: { income: inc.total, job_cash: inc.job_cash, other_income: inc.other, expense: exp, expense_count: cnt, revenue: rev.earned, expected_revenue: rev.expected,
           budget: st.monthly_budget || 0, fixed_monthly: obl.fixed_monthly,
           variable_spent: db.live('transactions').filter(t => t.kind === 'expense' && !t.obligation_id && t.date >= ms && t.date <= me).reduce((a, t) => a - fe.txSum(db, t), 0) },
@@ -310,11 +318,49 @@ export class Api {
     });
     on('POST', '/api/gcal/import/disable', W((c, tx, db) => sv.updateSettings(tx, db, { gcal_import: false })));
 
+    // ---------- tiến độ show ----------
+    on('POST', '/api/jobs/{id}/stage', W((c, tx, db) => { wk.setStage(tx, db, c.p.id, c.body.stage, c.today, c.body); return sv.getJob(db, c.p.id, c.today); }), S.Stage);
+    on('POST', '/api/jobs/{id}/revision', W((c, tx, db) => { wk.addRevision(tx, db, c.p.id, c.body.note); return sv.getJob(db, c.p.id, c.today); }), S.Revision);
+    on('GET', '/api/deliveries', R((c, db) => wk.deliveries(db, c.today)));
+
+    // ---------- giờ làm ----------
+    on('GET', '/api/timer', R((c, db) => wk.timerState(db, c.today, this.now())));
+    on('POST', '/api/timer/start', W((c, tx, db) => wk.startTimer(tx, db, c.body, c.today, this.now())), S.TimerStart);
+    on('POST', '/api/timer/stop', W((c, tx, db) => wk.stopTimer(tx, db, c.body, this.now())), S.TimerStop);
+    on('GET', '/api/time-logs', R((c, db) => wk.listTimeLogs(db, c.q)));
+    on('POST', '/api/time-logs', W((c, tx, db) => wk.addTimeLog(tx, db, c.body)), S.TimeLog);
+    on('PATCH', '/api/time-logs/{id}', W((c, tx, db) => wk.updateTimeLog(tx, db, c.p.id, c.body)), S.TimeLogPatch);
+    on('DELETE', '/api/time-logs/{id}', W((c, tx, db) => { wk.deleteTimeLog(tx, db, c.p.id); return { ok: true }; }));
+    on('POST', '/api/time-logs/{id}/focus', W((c, tx, db) => { wk.saveFocusReport(tx, db, c.p.id, c.body); return { ok: true }; }), S.Focus);
+    on('GET', '/api/hours/stats', R((c, db) => wk.hourlyStats(db, c.today)));
+    on('GET', '/api/jobs/{id}/work', R((c, db) => {
+      const j = fe.jobsWithMoney(db, c.today, x => x.id === c.p.id)[0];
+      if (!j) throw sv.notFound('show');
+      return { ...wk.jobEconomics(db, j), logs: wk.listTimeLogs(db, { job_id: j.id }), rentals: wk.listRentals(db, c.today, { job_id: j.id }),
+        deliver_due: wk.deliverDue(db, j) };
+    }));
+
+    // ---------- thuê thiết bị ----------
+    on('GET', '/api/rentals', R((c, db) => ({ items: wk.listRentals(db, c.today, c.q), ...wk.rentalSummary(db, c.today) })));
+    on('POST', '/api/rentals', W((c, tx, db) => ({ id: wk.createRental(tx, db, c.body, c.today) })), S.Rental);
+    on('PATCH', '/api/rentals/{id}', W((c, tx, db) => { wk.updateRental(tx, db, c.p.id, c.body); return { ok: true }; }), S.RentalPatch);
+    on('POST', '/api/rentals/{id}/return', W((c, tx, db) => { wk.returnRental(tx, db, c.p.id, c.body, c.today); return { ok: true }; }), S.RentalReturn);
+    on('DELETE', '/api/rentals/{id}', W((c, tx, db) => { wk.deleteRental(tx, db, c.p.id); return { ok: true }; }));
+
+    // ---------- khách hàng (chi tiết) ----------
+    on('GET', '/api/clients/overview', R((c, db) => wk.clientsOverview(db, c.today)));
+    on('GET', '/api/clients/{id}', R((c, db) => wk.clientDetail(db, c.p.id, c.today)));
+
+    // ---------- chốt số dư, khoản hay chi ----------
+    on('POST', '/api/reconcile', W((c, tx, db) => wk.reconcile(tx, db, c.body, c.today)), S.Reconcile);
+    on('GET', '/api/quick/frequent', R((c, db) => wk.frequentExpenses(db, c.today)));
+
     // ---------- nhập nhanh bằng câu ngắn ----------
     on('POST', '/api/quick/parse', R(({ body, today }, db) => {
       const ctx = { today, accounts: fe.accountBalances(db), categories: db.live('categories').map(fe.stripPriv),
         clients: db.live('clients').map(c => ({ id: c.id, name: c.name })),
-        jobs: fe.jobsWithMoney(db, today, j => j.work_status !== 'cancelled').filter(j => j.outstanding > 0) };
+        jobs: fe.jobsWithMoney(db, today, j => j.work_status !== 'cancelled').filter(j => j.outstanding > 0),
+        allJobs: fe.jobsWithMoney(db, today, j => j.work_status !== 'cancelled' && j.work_date >= fe.addDays(today, -120)) };
       return { items: parseQuick(String(body?.text || '').slice(0, 5000), ctx) };
     }));
     on('POST', '/api/quick/commit', ({ body, today }) => this.write((tx, db) => {
@@ -326,6 +372,7 @@ export class Api {
           else if (it.type === 'job') sv.createJob(tx, db, parse(S.Job, it.data), today);
           else if (it.type === 'payment') sv.addPayment(tx, db, String(it.data?.job_id || ''), parse(S.Payment, it.data), today);
           else if (it.type === 'obligation') sv.saveObligation(tx, db, parse(S.Obligation, it.data));
+          else if (it.type === 'time') wk.addTimeLog(tx, db, parse(S.TimeLog, it.data));
           else return;
           saved++;
         } catch (e) {

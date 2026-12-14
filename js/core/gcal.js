@@ -5,6 +5,7 @@
 //    (quyền calendar.readonly — chỉ đọc, app không sửa hay xóa lịch cá nhân của bạn).
 import * as fe from './finance.js';
 import { AppError } from './store.js';
+import { jobStage } from './stages.js';
 
 const API = 'https://www.googleapis.com/calendar/v3';
 export const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
@@ -52,11 +53,29 @@ export function desiredEvents(db, { includeFee = false, appUrl = '' } = {}) {
       const end = s.end_time && s.end_time > s.start_time ? s.end_time : plusHours(s.start_time, 2);
       ev.start = { dateTime: `${s.date}T${s.start_time}:00`, timeZone: TZ };
       ev.end = { dateTime: `${s.date}T${end}:00`, timeZone: TZ };
+      // buổi quay/chụp: nhắc trước 1 ngày và trước 2 tiếng
+      if (s.kind === 'shoot' || s.kind === 'photo') ev.reminders = { useDefault: false, overrides: [{ method: 'popup', minutes: 1440 }, { method: 'popup', minutes: 120 }] };
     } else {
       ev.start = { date: s.date };
       ev.end = { date: fe.addDays(s.date, 1) };
     }
     out.push(ev);
+  }
+  // hạn giao (ô "Hạn giao" của show, nếu chưa có buổi "Hạn bàn giao" cùng ngày) — nhắc 9 giờ sáng hôm trước
+  const deadlineDays = new Set(db.live('job_sessions').filter(s => s.kind === 'deadline').map(s => `${s.job_id}|${s.date}`));
+  for (const j of jobs.values()) {
+    if (!j.deliver_due || jobStage(j) === 'delivered' || deadlineDays.has(`${j.id}|${j.deliver_due}`)) continue;
+    const client = clients.get(j.client_id);
+    out.push({ id: eventId('d', j.id), summary: `⚑ Hạn giao: ${j.title}${client ? ` (${client})` : ''}`, location: '',
+      description: appUrl ? `Mở trong app: ${appUrl}#/job/${j.id}` : '', colorId: '11', start: { date: j.deliver_due }, end: { date: fe.addDays(j.deliver_due, 1) },
+      transparency: 'transparent', reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 900 }] } });
+  }
+  // trả thiết bị thuê — nhắc 9 giờ sáng hôm trước
+  for (const r of db.live('rentals').filter(r => !r.returned_at && r.rent_to)) {
+    out.push({ id: eventId('r', r.id), summary: `📦 Trả thiết bị: ${r.items}${r.shop ? ` (${r.shop})` : ''}`, location: '',
+      description: [r.deposit ? `Đang cọc ${new Intl.NumberFormat('vi-VN').format(r.deposit)}đ` : '', appUrl ? `Ghi nhận đã trả: ${appUrl}#/expenses/rentals` : ''].filter(Boolean).join('\n'),
+      colorId: '5', start: { date: r.rent_to }, end: { date: fe.addDays(r.rent_to, 1) }, transparency: 'transparent',
+      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 900 }] } });
   }
   for (const d of db.live('day_offs')) {
     out.push({ id: eventId('o', d.id), summary: `Ngày nghỉ${d.note ? `: ${d.note}` : ''}`, location: '', description: '', colorId: '8',

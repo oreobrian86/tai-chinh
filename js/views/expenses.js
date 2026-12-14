@@ -1,6 +1,7 @@
 import { api, del, get, patch, post, put } from '../api.js';
 import { dailyBars } from '../charts.js';
-import { openQuickAdd, openTxEditor } from '../forms.js';
+import { openQuickAdd, openReconcile, openTxEditor, renderFrequent } from '../forms.js';
+import { rentalsView } from '../rentals.js';
 import { accountOptions, changed, expenseCats, state } from '../state.js';
 import { busy, confirmDialog, empty, field, formData, icon, options, sheet, showErrors, toast, toastErr } from '../ui.js';
 import {
@@ -10,6 +11,7 @@ import {
 const tabs = a => `<div class="seg">
   <a class="btn sm ${a === 'tx' ? '' : 'ghost'}" href="#/expenses" aria-pressed="${a === 'tx'}">Giao dịch</a>
   <a class="btn sm ${a === 'obl' ? '' : 'ghost'}" href="#/expenses/obligations" aria-pressed="${a === 'obl'}">Khoản phải trả</a>
+  <a class="btn sm ${a === 'rent' ? '' : 'ghost'}" href="#/expenses/rentals" aria-pressed="${a === 'rent'}">Thuê thiết bị</a>
   <a class="btn sm ${a === 'import' ? '' : 'ghost'}" href="#/expenses/import" aria-pressed="${a === 'import'}">Nhập từ file</a></div>`;
 
 let f = { month: today().slice(0, 7), category_id: '', account_id: '', kind: 'expense', q: '' };
@@ -17,6 +19,7 @@ let f = { month: today().slice(0, 7), category_id: '', account_id: '', kind: 'ex
 export async function expensesView(root, params) {
   if (params[0] === 'obligations') return obligationsView(root);
   if (params[0] === 'import') return importView(root);
+  if (params[0] === 'rentals') return rentalsView(root, tabs('rent'));
   const from = f.month + '-01', to = monthEnd(from);
   const qs = new URLSearchParams({ from, to, limit: 1000 });
   ['category_id', 'account_id', 'kind', 'q'].forEach(k => f[k] && qs.set(k, f[k]));
@@ -34,9 +37,10 @@ export async function expensesView(root, params) {
   const weekTotal = weekSum.reduce((a, b) => a + b.total, 0);
   const passed = t.slice(0, 7) === f.month ? Number(t.slice(8)) : days.length;
   root.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Chi tiêu</h1><p class="muted">Bấm vào một dòng để sửa hoặc xóa.</p></div>
-      <button class="btn primary" data-add>${icon('plus')}Thêm khoản chi</button></div>
+    <div class="page-head"><div><h1>Chi tiêu</h1><p class="muted">Bấm vào một dòng để sửa hoặc xóa. Lười ghi khoản lặt vặt? Thỉnh thoảng bấm <b>Chốt số dư</b> là đủ.</p></div>
+      <div class="row wrap"><button class="btn" data-recon>Chốt số dư</button><button class="btn primary" data-add>${icon('plus')}Thêm khoản chi</button></div></div>
     <div class="row wrap">${tabs('tx')}</div>
+    <div class="freq mt"></div>
     <div class="figures mt">
       <div class="fig"><div class="k">Hôm nay</div><div class="v">${money(todayTotal)}</div></div>
       <div class="fig"><div class="k">Tuần này</div><div class="v">${money(weekTotal)}</div></div>
@@ -50,7 +54,7 @@ export async function expensesView(root, params) {
     <section class="panel">
       <div class="row wrap">
         <input class="input w-auto" type="month" name="month" value="${h(f.month)}" aria-label="Tháng">
-        <select class="input w-auto" name="kind" aria-label="Loại">${options([['', 'Mọi giao dịch'], ['expense', 'Khoản chi'], ['job_payment,job_refund', 'Tiền show'], ['other_income', 'Thu khác'], ['transfer', 'Chuyển khoản'], ['adjustment', 'Điều chỉnh']], f.kind)}</select>
+        <select class="input w-auto" name="kind" aria-label="Loại">${options([['', 'Mọi giao dịch'], ['expense', 'Khoản chi'], ['job_payment,job_refund', 'Tiền show'], ['other_income', 'Thu khác'], ['transfer', 'Chuyển khoản'], ['rental_deposit,rental_refund', 'Cọc thuê thiết bị'], ['adjustment', 'Điều chỉnh']], f.kind)}</select>
         <select class="input w-auto" name="category_id" aria-label="Danh mục">${options([['', 'Mọi danh mục'], ...state.categories.map(c => [c.id, (c.icon || '') + ' ' + c.name])], f.category_id)}</select>
         <select class="input w-auto" name="account_id" aria-label="Tài khoản">${options([['', 'Mọi tài khoản'], ...state.accounts.map(a => [a.id, a.name])], f.account_id)}</select>
         <input class="input w-grow" name="q" value="${h(f.q)}" placeholder="Tìm nội dung, ghi chú" aria-label="Tìm">
@@ -74,6 +78,8 @@ export async function expensesView(root, params) {
   $$('select', root).forEach(el => el.addEventListener('change', () => { f[el.name] = el.value; refreshList().catch(toastErr); }));
   searchBox($('[name=q]', root), v => { f.q = v; refreshList().catch(toastErr); });
   on(root, 'click', '[data-add]', () => openQuickAdd('expense'));
+  on(root, 'click', '[data-recon]', () => openReconcile());
+  if (f.month === t.slice(0, 7)) renderFrequent($('.freq', root));
   on(root, 'click', '[data-tx]', (e, el) => txDetail(items.find(x => x.id === el.dataset.tx)));
   on(root, 'keydown', '[data-tx]', (e, el) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); txDetail(items.find(x => x.id === el.dataset.tx)); } });
 }
@@ -91,8 +97,8 @@ function txGroupsHtml(items) {
 }
 
 export function txItem(tx) {
-  const isOut = tx.kind === 'expense' || tx.kind === 'job_refund' || (tx.kind === 'adjustment' && tx.amount < 0);
-  const icon = tx.kind === 'transfer' ? '⇄' : tx.kind === 'job_payment' ? '🎬' : tx.kind === 'job_refund' ? '↩' : tx.kind === 'adjustment' ? '±' : (tx.category_icon || '•');
+  const isOut = tx.kind === 'expense' || tx.kind === 'job_refund' || tx.kind === 'rental_deposit' || (tx.kind === 'adjustment' && tx.amount < 0);
+  const icon = tx.kind === 'transfer' ? '⇄' : tx.kind === 'job_payment' ? '🎬' : tx.kind === 'job_refund' ? '↩' : tx.kind === 'adjustment' ? '±' : tx.kind.startsWith('rental') ? '📦' : (tx.category_icon || '•');
   const title = tx.description || tx.category_name || TX_KINDS[tx.kind];
   const acc = tx.kind === 'transfer' ? `${tx.lines[0]?.account_name} → ${tx.lines[1]?.account_name}` : tx.lines[0]?.account_name;
   const sub = [tx.kind === 'expense' ? tx.category_name : TX_KINDS[tx.kind], acc, tx.import_batch_id ? 'nhập từ file' : ''].filter(Boolean).join(', ');
@@ -106,7 +112,7 @@ export function txItem(tx) {
 function txDetail(tx) {
   const isJob = tx.kind === 'job_payment' || tx.kind === 'job_refund';
   sheet(TX_KINDS[tx.kind], `<div class="stack">
-    <div class="amount-wrap"><div class="amount-input">${money(tx.kind === 'expense' ? -tx.amount : tx.amount)}</div></div>
+    <div class="amount-wrap"><div class="amount-input">${money(tx.kind === 'expense' || tx.kind === 'rental_deposit' ? -tx.amount : tx.amount)}</div></div>
     <div class="stats">
       <div class="stat"><div class="k">Ngày</div><div>${h(dmy(tx.date))}</div></div>
       <div class="stat"><div class="k">Tài khoản</div><div>${h(tx.lines.map(l => l.account_name).join(' → '))}</div></div>
@@ -115,6 +121,7 @@ function txDetail(tx) {
     </div>
     ${tx.description ? `<p>${h(tx.description)}</p>` : ''}${tx.note ? `<p class="muted pre">${h(tx.note)}</p>` : ''}
     ${isJob ? '<p class="small muted">Đây là tiền khách trả cho show. Sửa ở đây sẽ cập nhật công nợ của show.</p>' : ''}
+    ${tx.kind.startsWith('rental') ? '<p class="small muted">Khoản cọc thuê thiết bị: sửa hoặc xóa ở <a href="#/expenses/rentals">Thuê thiết bị</a>.</p>' : ''}
     <div class="row"><button class="btn ghost danger" data-del>${icon('trash')}Xóa</button><span class="spacer"></span><button class="btn primary" data-edit>${icon('edit')}Sửa</button></div>
   </div>`, {
     onMount(root, close) {
