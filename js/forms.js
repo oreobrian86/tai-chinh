@@ -5,7 +5,7 @@ import { openManualLog, openTimer } from './timer.js';
 import { accountOptions, activeAccounts, changed, expenseCats, incomeCats, state } from './state.js';
 import { busy, field, formData, options, sheet, showErrors, toast, toastErr } from './ui.js';
 import {
-  $, $$, daysBetween, dmy, formatMoneyInput, h, money, on, parseMoney, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
+  $, $$, daysBetween, dmy, timeRange, formatMoneyInput, h, money, on, parseMoney, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
 } from './util.js';
 
 const amountBlock = (value = '', label = 'Số tiền') => `
@@ -213,7 +213,7 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
   const recent = job && !isDraft ? [] : (state.recentClients || []).slice(0, 8);
   const body = `<form class="form" novalidate>
     ${field('Tên show / dự án', `<input class="input" name="title" maxlength="200" value="${h(pre?.title || '')}" placeholder="Ví dụ: Quay cưới Hoàng & Mai" autofocus>`)}
-    ${recent.length ? `<div class="field"><span>Khách gần đây (chạm để chọn, tự điền theo show gần nhất)</span><div class="row wrap client-chips">${recent.map(c => `<button type="button" class="chip client-chip" data-client="${h(c.id)}">${h(c.name)}</button>`).join('')}</div></div>` : ''}
+    ${recent.length ? `<div class="field"><span>Khách gần đây (chạm để chọn)</span><div class="row wrap client-chips">${recent.map(c => `<button type="button" class="chip client-chip" data-client="${h(c.id)}">${h(c.name)}</button>`).join('')}</div></div>` : ''}
     <div class="two">
       ${field('Khách hàng / chủ show', `<input class="input" name="client_name" list="client-list" maxlength="200" value="${h(pre?.client_name || '')}" placeholder="Tên người thuê">
         <datalist id="client-list">${state.clients.map(c => `<option value="${h(c.name)}">`).join('')}</datalist>`)}
@@ -270,11 +270,11 @@ export function openJobForm(job = null, { date, onDone, copyFrom = null } = {}) 
         $$('.client-chip', root).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.client === c.id)));
         const L = c.last || {};
         const set = (n, v) => { if (v !== null && v !== undefined && v !== '' && form[n] && !touched.has(n)) form[n].value = v; };
+        // chỉ điền tên khách và loại việc; tiền công, giờ, địa điểm mỗi show một khác nên để bạn tự nhập
         set('work_type', L.work_type);
-        if (L.total_fee) set('total_fee', new Intl.NumberFormat('vi-VN').format(L.total_fee));
-        set('location', L.location); set('start_time', L.start_time); set('end_time', L.end_time);
+        if (form.stage && !touched.has('work_type')) form.stage.innerHTML = stageOpts(form.work_type.value, form.stage.value);
         const hint = $('.autofill-hint', root);
-        hint.textContent = `Đã điền theo show gần nhất với ${c.name} (${L.title || ''}${L.total_fee ? `, ${short(L.total_fee)}` : ''}). Sửa nếu lần này khác. Đã làm ${c.job_count} show với khách này.`;
+        hint.textContent = `Đã làm ${c.job_count} show với ${c.name}. Lần gần nhất: ${L.title || ''}${L.total_fee ? `, ${short(L.total_fee)}` : ''}${L.start_time ? `, ${timeRange(L.start_time, L.end_time)}` : ''}${L.location ? `, ${L.location}` : ''} (chỉ để tham khảo, app không tự điền).`;
         hint.classList.remove('hidden');
       };
       on(root, 'click', '.client-chip', (e, b) => applyClient(recent.find(c => c.id === b.dataset.client)));
