@@ -28,7 +28,7 @@ function runway(f, d) {
   if (f.history_days === 0 && f.balance === 0) headline = `Bắt đầu bằng cách nhập số dư hiện có của từng tài khoản trong <a href="#/settings">Cài đặt</a>, rồi ghi các khoản chi hằng ngày.`;
   else if (f.available <= 0) headline = `Tiền khả dụng đã hết. Hãy xem lại các khoản đã dành và khoản phải trả.`;
   else if (days === null) headline = `Chưa có khoản chi nào để ước tính số ngày đủ dùng.`;
-  else headline = `Với mức chi ${short(f.avg_daily_used)}/ngày${f.avg_source === 'budget' ? ' (theo ngân sách, vì chưa đủ lịch sử chi)' : ''}, tiền đủ dùng <b>${days} ngày</b>, đến <b>${niceDate(f.out_of_money_date).toLowerCase()}</b>${days > WINDOW ? '' : ''}.`;
+  else headline = `Với mức chi ${short(f.avg_daily_used)}/ngày${f.avg_source === 'budget' ? ' (theo ngân sách, vì chưa đủ lịch sử chi)' : ''}${f.fixed_monthly ? ` cộng chi cố định ${short(f.fixed_monthly)}/tháng` : ''}, tiền đủ dùng <b>${days} ngày</b>, đến <b>${niceDate(f.out_of_money_date).toLowerCase()}</b>${days > WINDOW ? '' : ''}.`;
   return `<div class="runway" aria-label="Đường chạy tiền">
       <p class="hero-sub">${headline}${f.insufficient_data && days !== null && f.available > 0 ? ' <span class="chip amber">Dữ liệu còn ít</span>' : ''}</p>
       <div class="runway-track" role="img" aria-label="${days === null ? 'Chưa ước tính được' : `Đủ dùng ${days} ngày`}">
@@ -58,7 +58,7 @@ export async function dashboardView(root) {
         <button class="btn ghost icon-btn eye-btn" data-eye aria-label="Ẩn hoặc hiện số tiền"></button>
         <span class="spacer"></span><span class="faint small">${h(hello)}</span></div>
       <div class="hero-amount${f.available < 0 ? ' neg' : ''}">${money(f.available, { unit: false })}<span class="cur">đ</span></div>
-      <p class="hero-sub">Mỗi ngày nên tiêu tối đa <b>${money(f.safe_daily)}</b> đến hết tháng (còn ${f.days_left_month} ngày). Tuần này còn <b>${money(f.weekly_allowance)}</b>.</p>
+      <p class="hero-sub">Mỗi ngày nên tiêu tối đa <b>${money(f.safe_daily)}</b> ${f.period_end === f.month_end ? 'đến hết tháng' : `đến hết ${h(dm(f.period_end))}`} (còn ${f.days_left_period} ngày). Tuần này còn <b>${money(f.weekly_allowance)}</b>.</p>
       ${runway(f, d)}
     </section>
 
@@ -89,7 +89,7 @@ export async function dashboardView(root) {
       <section class="panel">
         <div class="panel-head"><h2>Tình hình sử dụng tiền</h2></div>
         <div class="stats">
-          <div class="stat"><div class="k">Trung bình mỗi ngày</div><div class="stat-v">${money(f.avg_daily_30)}</div><div class="n">30 ngày gần nhất. 90 ngày: ${short(f.avg_daily_90)}</div></div>
+          <div class="stat"><div class="k">Trung bình mỗi ngày</div><div class="stat-v">${money(f.avg_daily_30)}</div><div class="n">30 ngày gần nhất${f.fixed_monthly ? `, gồm cả khoản cố định. Chi thường: ${short(f.avg_daily_variable_30)}` : `. 90 ngày: ${short(f.avg_daily_90)}`}</div></div>
           <div class="stat"><div class="k">Trung bình mỗi tháng</div><div class="stat-v">${f.avg_monthly_3m !== null ? money(f.avg_monthly_3m) : '—'}</div><div class="n">${f.avg_monthly_3m !== null ? `${f.months_in_3m_avg} tháng gần nhất` : 'Chưa có tháng nào trọn vẹn'}</div></div>
           <div class="stat"><div class="k">Số dư cuối tháng dự kiến</div><div class="stat-v">${money(f.projected_eom_balance)}</div><div class="n">Nếu khách trả đúng hẹn: ${short(f.projected_eom_optimistic)}</div></div>
           <div class="stat"><div class="k">Đã chi hôm nay</div><div class="stat-v">${money(f.spent_today)}</div><div class="n">Tuần này: ${short(f.spent_this_week)}</div></div>

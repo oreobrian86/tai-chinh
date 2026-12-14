@@ -117,6 +117,15 @@ export function on(root, event, selector, fn) {
   root.addEventListener(event, handler);
 }
 
+/** Ô tìm kiếm: chờ người dùng ngừng gõ rồi mới tìm; không chạy giữa lúc bộ gõ đang ghép dấu (Telex/Gboard). */
+export function searchBox(input, onSearch, ms = 300) {
+  let t, last = input.value;
+  const fire = () => { clearTimeout(t); t = setTimeout(() => { if (input.value !== last) { last = input.value; onSearch(last.trim()); } }, ms); };
+  input.addEventListener('input', e => { if (!e.isComposing) fire(); });
+  input.addEventListener('compositionend', fire);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); last = input.value; onSearch(last.trim()); } });
+}
+
 export const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 export const WORK_TYPES = { video: 'Quay phim', video_edit: 'Quay + dựng', edit: 'Dựng phim', photo: 'Chụp ảnh', other: 'Khác' };

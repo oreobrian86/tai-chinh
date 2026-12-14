@@ -1,6 +1,9 @@
 // Biểu đồ SVG tự vẽ (không phụ thuộc thư viện ngoài). Chỉ dùng thuộc tính SVG, không dùng style inline (CSP).
 import { h, short } from './util.js';
 
+// Màn hình hẹp: vẽ biểu đồ hẹp hơn để chữ không bị thu nhỏ quá mức khi co lại vừa màn hình.
+const W = () => (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 600px)').matches ? 380 : 640);
+
 export const C = { income: '#5F8370', expense: '#7E9DB2', revenue: '#B98A2E', ink: '#22302A', grid: '#E1E0D7' };
 
 function niceMax(v) {
@@ -11,7 +14,7 @@ function niceMax(v) {
 }
 
 /** Cột nhóm: mỗi nhãn x có nhiều cột cạnh nhau. */
-export function groupedBars({ labels, series, height = 220, width = 640 }) {
+export function groupedBars({ labels, series, height = 220, width = W() }) {
   const padL = 44, padB = 26, padT = 10, w = width - padL - 6, ch = height - padB - padT;
   const max = niceMax(Math.max(1, ...series.flatMap(s => s.values)));
   const gw = w / labels.length, bw = Math.min(22, (gw * 0.7) / series.length);
@@ -34,7 +37,7 @@ export function groupedBars({ labels, series, height = 220, width = 640 }) {
 }
 
 /** Đường xu hướng + đường trung bình nét đứt. */
-export function lineChart({ labels, values, color = C.expense, height = 200, width = 640, avgLabel = 'Trung bình' }) {
+export function lineChart({ labels, values, color = C.expense, height = 200, width = W(), avgLabel = 'Trung bình' }) {
   const padL = 44, padB = 26, padT = 14, w = width - padL - 16, ch = height - padB - padT;
   const max = niceMax(Math.max(1, ...values));
   const x = i => padL + (labels.length === 1 ? w / 2 : (w * i) / (labels.length - 1));
@@ -63,7 +66,7 @@ export function lineChart({ labels, values, color = C.expense, height = 200, wid
 }
 
 /** Cột ngày nhỏ (chi tiêu từng ngày trong tháng). */
-export function dailyBars({ days, values, height = 120, width = 640, color = C.expense, highlight }) {
+export function dailyBars({ days, values, height = 120, width = W(), color = C.expense, highlight }) {
   const padB = 18, ch = height - padB - 4;
   const max = niceMax(Math.max(1, ...values));
   const bw = width / days.length;

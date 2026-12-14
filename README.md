@@ -43,12 +43,14 @@ Trong app: **Đăng xuất Google**, đăng nhập lại, tick **cả hai ô** v
 | Số dư thực có | Tiền đang thật sự có trong các tài khoản | Có, là điểm xuất phát |
 | Khách còn nợ | Tiền công đã kiếm nhưng chưa nhận | **Không bao giờ** |
 | Đang dành tiết kiệm | Tiền bạn tự giữ riêng cho mục tiêu và quỹ dự phòng | Bị trừ ra |
-| Sắp phải trả | Tiền nhà, điện nước… đến hạn trong tháng | Bị trừ ra |
+| Sắp phải trả | Tiền nhà, điện nước… đến hạn trong 30 ngày tới | Bị trừ ra |
 
 - **Một show chỉ ghi một lần.** Khách trả từng đợt thì chỉ cần bấm "Ghi nhận tiền về". Công nợ tự giảm, không tạo thêm thu nhập mới.
 - **Doanh thu tính theo ngày làm, tiền về tính theo ngày nhận.** Hai số này không cộng vào nhau.
 - **Chuyển tiền giữa tài khoản** không phải thu hay chi. **Để dành tiết kiệm** không phải chi tiêu.
 - **Dự báo** cần ít nhất 14 ngày và 10 khoản chi mới đáng tin.
+- **Mỗi ngày nên tiêu**: chia tiền có thể tiêu cho số ngày còn lại của tháng. Khi tháng chỉ còn dưới 7 ngày thì chia đến hết tháng sau, để cuối tháng không bị báo "tiêu được hết".
+- **Số ngày đủ dùng** tính theo mức chi thường (không gồm tiền nhà, wifi, trả góp), cộng thêm chi cố định quy ra mỗi ngày. Khoản cố định không bị tính hai lần.
 
 ## Bảo mật
 
@@ -82,7 +84,7 @@ js/views/                  Các trang
 tests/                     Kiểm thử (Node.js + trình duyệt)
 ```
 
-Chạy kiểm thử (cần Node.js 20+): `node --test tests/*.test.mjs`.
+Chạy kiểm thử (cần Node.js 20+): `node --test tests/*.test.mjs`. Thư mục `tests/` không ảnh hưởng gì tới app, tải lên GitHub cùng cũng được.
 
 
 ## Đăng nhập và tự khóa
@@ -104,3 +106,14 @@ Chạy kiểm thử (cần Node.js 20+): `node --test tests/*.test.mjs`.
 ## Gõ câu ngắn
 
 Bấm **Thêm nhanh → Gõ câu**, mỗi dòng một việc, ví dụ `ăn trưa 45k`, `15/12 quay cưới Linh 6tr5 cọc 2tr`, `anh Minh ck 2tr`, `wifi 220k hàng tháng ngày 5`. App đọc ngay trên máy (không gửi chữ đi đâu), cho xem trước rồi mới lưu.
+
+
+## Thay đổi bản 14/12/2026
+
+- Sửa: cuối tháng "Có thể tiêu" không còn tính cả tiền nhà/wifi hạn đầu tháng sau.
+- Sửa: trả tiền nhà xong, dự báo không còn tính mức chi mỗi ngày tăng vọt (trước bị tính hai lần).
+- Sửa: khoản hạn ngày 31 giữ đúng cuối tháng (31/1 → 28/2 → 31/3), không trôi dần về 28.
+- Sửa: trang Chi tiêu bấm "Thêm khoản chi" không còn mở hai bảng chồng nhau.
+- Điện thoại: lịch tháng có danh sách việc bên dưới và số việc mỗi ngày; tên show xuống dòng thay vì bị cắt; chữ biểu đồ to hơn.
+- Ô tìm kiếm chỉ cập nhật danh sách, không vẽ lại cả trang, nên gõ tiếng Việt có dấu không bị nhảy chữ.
+- Nhanh hơn: mỗi lần mở app và mỗi lần lưu không tải nhật ký thao tác (gần nửa dữ liệu sau vài năm). Đồng bộ Google Calendar không ghi lên Sheet khi không có gì thay đổi.

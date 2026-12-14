@@ -162,16 +162,37 @@ export function reservedTotal(db) {
 }
 
 // ---------- khoản phải trả ----------
+export const oblKind = o => o.kind || (o.recurrence === 'monthly' ? 'bill' : 'once');
+
+/** Hạn của kỳ sau. Giữ đúng ngày gốc (due_day): hạn ngày 31 → 28/2 → 31/3, không trôi dần về 28. */
+export function nextDue(o) {
+  const n = o.recurrence === 'yearly' ? 12 : 1;
+  const [y0, m0, d0] = o.due_date.split('-').map(Number);
+  const anchor = o.due_day || d0;
+  const idx = y0 * 12 + (m0 - 1) + n;
+  const y = Math.floor(idx / 12), m = (idx % 12) + 1;
+  return `${y}-${pad(m)}-${pad(Math.min(anchor, lastDay(y, m)))}`;
+}
+
+/** Chi cố định lặp lại quy ra mỗi tháng (khoản hằng năm chia 12). */
+export function fixedMonthly(db) {
+  return db.live('obligations')
+    .filter(o => !o.paid_transaction_id && oblKind(o) === 'bill' && (o.recurrence === 'monthly' || o.recurrence === 'yearly'))
+    .reduce((a, o) => a + (o.recurrence === 'yearly' ? Math.round(o.amount / 12) : o.amount), 0);
+}
+
 export const obligationsDue = (db, until) =>
   db.live('obligations').filter(o => !o.paid_transaction_id && o.due_date <= until)
     .sort((a, b) => a.due_date.localeCompare(b.due_date)).map(stripPriv);
 
 // ---------- thu / chi ----------
-export function expensesBetween(db, start, end, excludeOneOff = false) {
+/** excludeObligations: bỏ các khoản trả tiền nhà, wifi, trả góp… (đã được giữ riêng, không tính vào mức chi hằng ngày). */
+export function expensesBetween(db, start, end, excludeOneOff = false, excludeObligations = false) {
   let total = 0, count = 0;
   for (const t of liveTx(db)) {
     if (t.kind !== 'expense' || t.date < start || t.date > end) continue;
     if (excludeOneOff && t.is_one_off) continue;
+    if (excludeObligations && t.obligation_id) continue;
     total -= txSum(db, t);
     count++;
   }
@@ -204,11 +225,20 @@ export function firstActivityDate(db) {
 }
 
 // ---------- tiền khả dụng & dự báo ----------
-export function cashPosition(db, today, horizon = 'month_end') {
+/** Khoảng chia tiền tiêu hằng ngày: đến cuối tháng; nếu tháng chỉ còn dưới 7 ngày thì tính luôn đến cuối tháng sau. */
+export function spendPeriodEnd(today) {
+  const [, mend] = monthBounds(today);
+  if (diffDays(today, mend) + 1 >= 7) return mend;
+  return monthBounds(addDays(mend, 1))[1];
+}
+
+/** Khoản phải trả được giữ lại nếu đến hạn trong 30 ngày tới (ít nhất đến hết khoảng chia tiền).
+ *  Trước đây chỉ giữ đến cuối tháng, nên ngày 31 app cho tiêu cả tiền nhà hạn mùng 1. */
+export function cashPosition(db, today) {
   const balance = totalBalance(db);
   const [regular, emergency] = reservedTotal(db);
-  const [, mend] = monthBounds(today);
-  const until = horizon === 'month_end' ? mend : addDays(today, 29);
+  const pend = spendPeriodEnd(today), d30 = addDays(today, 29);
+  const until = pend > d30 ? pend : d30;
   const obligations = obligationsDue(db, until);
   const obligationsSum = obligations.reduce((a, o) => a + o.amount, 0);
   const available = balance - regular - emergency - obligationsSum;
@@ -219,11 +249,11 @@ export function cashPosition(db, today, horizon = 'month_end') {
   };
 }
 
-export function spendingStats(db, today, excludeOneOff = false) {
+export function spendingStats(db, today, excludeOneOff = false, excludeObligations = false) {
   const first = firstActivityDate(db);
   const historyDays = first ? diffDays(first, today) + 1 : 0;
   const win = n => {
-    const [spent, count] = expensesBetween(db, addDays(today, -(n - 1)), today, excludeOneOff);
+    const [spent, count] = expensesBetween(db, addDays(today, -(n - 1)), today, excludeOneOff, excludeObligations);
     const days = historyDays ? Math.min(n, historyDays) : 0;
     return [spent, count, days ? Math.round(spent / days) : 0];
   };
@@ -234,7 +264,7 @@ export function spendingStats(db, today, excludeOneOff = false) {
   for (let i = 1; i <= 3; i++) {
     const ms = addMonths(curStart, -i);
     const [, me] = monthBounds(ms);
-    if (first && me >= first) months.push(expensesBetween(db, ms, me, excludeOneOff)[0]);
+    if (first && me >= first) months.push(expensesBetween(db, ms, me, excludeOneOff, excludeObligations)[0]);
   }
   return {
     history_days: historyDays, spent_30: s30, count_30: c30, avg_daily_30: a30, spent_90: s90, avg_daily_90: a90,
@@ -247,24 +277,40 @@ export function spendingStats(db, today, excludeOneOff = false) {
 /** budget: ngân sách chi tiêu mỗi tháng (tùy chọn). Chỉ dùng thay mức chi thực tế khi lịch sử chi còn quá ít. */
 export function forecast(db, today, excludeOneOff = false, { budget = 0 } = {}) {
   const pos = cashPosition(db, today);
-  const st = spendingStats(db, today, excludeOneOff);
+  const st = spendingStats(db, today, excludeOneOff);          // để hiển thị: mọi khoản chi
+  const vs = spendingStats(db, today, excludeOneOff, true);    // chi tiêu thường: bỏ tiền nhà, wifi, trả góp…
   const useBudget = budget > 0 && st.insufficient_data;
-  const avg = useBudget ? Math.round(budget / 30) : st.avg_daily_30 || st.avg_daily_90;
+  // Mức chi hằng ngày KHÔNG gồm khoản phải trả, vì các khoản đó đã được trừ riêng (trước đây bị tính hai lần).
+  const avg = useBudget ? Math.round(budget / 30) : vs.avg_daily_30 || vs.avg_daily_90;
+  const fixed = fixedMonthly(db);
   const available = pos.available;
-  const runway = available <= 0 ? 0 : avg > 0 ? Math.floor(available / avg) : null;
+  // Số ngày đủ dùng: trong khoảng đã giữ tiền cho khoản phải trả chỉ trừ chi thường;
+  // sau đó trừ thêm chi cố định quy ra mỗi ngày (tiền nhà, wifi… của các tháng sau).
+  let runway;
+  if (available <= 0) runway = 0;
+  else if (avg <= 0 && fixed <= 0) runway = null;
+  else {
+    const H = diffDays(today, pos.obligations_until) + 1;
+    if (avg > 0 && available <= avg * H) runway = Math.floor(available / avg);
+    else runway = H + Math.floor((available - avg * H) / (avg + fixed / 30));
+  }
   const [mstart, mend] = monthBounds(today);
   const daysLeftMonth = diffDays(today, mend) + 1;
-  const safeDaily = Math.floor(Math.max(0, available) / daysLeftMonth);
+  const pend = spendPeriodEnd(today);
+  const daysLeftPeriod = diffDays(today, pend) + 1;
+  const safeDaily = Math.floor(Math.max(0, available) / daysLeftPeriod);
   const wd = weekday(today);
   const weekEnd = addDays(today, 6 - wd), weekStart = addDays(today, -wd);
   const daysLeftWeek = diffDays(today, weekEnd) + 1;
   const receivableThisMonth = jobsWithMoney(db, today, j => j.work_status !== 'cancelled' && j.due_date && j.due_date <= mend)
     .reduce((a, j) => a + j.outstanding, 0);
-  const projected = pos.balance - avg * diffDays(today, mend) - pos.obligations_due;
+  const oblThisMonth = obligationsDue(db, mend).reduce((a, o) => a + o.amount, 0);
+  const projected = pos.balance - avg * diffDays(today, mend) - oblThisMonth;
   return {
     ...pos, ...st, avg_daily_used: avg, avg_source: useBudget ? 'budget' : 'history', runway_days: runway,
+    fixed_monthly: fixed, avg_daily_variable_30: vs.avg_daily_30,
     out_of_money_date: runway !== null ? addDays(today, runway) : null,
-    days_left_month: daysLeftMonth, safe_daily: safeDaily, weekly_allowance: safeDaily * daysLeftWeek,
+    days_left_month: daysLeftMonth, period_end: pend, days_left_period: daysLeftPeriod, safe_daily: safeDaily, weekly_allowance: safeDaily * daysLeftWeek,
     days_left_week: daysLeftWeek, spent_this_week: expensesBetween(db, weekStart, today)[0],
     spent_today: expensesBetween(db, today, today)[0],
     projected_eom_balance: projected, projected_eom_optimistic: projected + receivableThisMonth,

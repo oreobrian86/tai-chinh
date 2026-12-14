@@ -11,7 +11,7 @@ async function makeShow(c, { fee = 1_500_000, deposit = 500_000, title = 'Quay s
 test('1-2-3: thanh toán từng đợt làm giảm công nợ đúng', async () => {
   const c = await makeApp();
   const cash = (await c.accounts())['Tiền mặt'].id;
-  let j = await makeShow(c);
+  let j = await makeShow(c, { work_status: 'done' });  // đã làm xong mới là công nợ
   assert.deepEqual([j.total_fee, j.received, j.outstanding, j.pay_status], [1_500_000, 500_000, 1_000_000, 'partial']);
   assert.equal((await c.get('/api/receivables')).total, 1_000_000);
   j = await c.post(`/api/jobs/${j.id}/payments`, { amount: 500_000, account_id: cash });
@@ -158,7 +158,7 @@ test('10: dự báo số ngày dùng tiền loại trừ công nợ chưa thu v�
     await c.post('/api/transactions', { kind: 'expense', amount: 100_000, account_id: cash, date: c.day(-29 + i) });
   }
   void start;
-  await makeShow(c, { fee: 5_000_000, deposit: 0, title: 'Show chưa trả' });
+  await makeShow(c, { fee: 5_000_000, deposit: 0, title: 'Show chưa trả', work_status: 'done' });
   const g = await c.post('/api/goals', { name: 'Quỹ dự phòng', target_amount: 15_000_000, is_emergency: true });
   await c.post(`/api/goals/${g.id}/allocations`, { amount: 15_000_000 });
   const f = await c.fc();

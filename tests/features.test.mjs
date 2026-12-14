@@ -100,7 +100,7 @@ test('công nợ quá hạn theo khách', async () => {
   const cash = (await c.accounts())['Tiền mặt'].id;
   await c.post('/api/jobs', { title: 'Dựng TVC', client_name: 'Chị Lan', work_type: 'edit', work_date: c.day(-20), total_fee: 3_000_000,
     due_date: c.day(-12), work_status: 'done', deposit: 1_000_000, deposit_account_id: cash });
-  await c.post('/api/jobs', { title: 'Chụp sản phẩm', client_name: 'chị lan', work_type: 'photo', work_date: c.today, total_fee: 1_500_000 });
+  await c.post('/api/jobs', { title: 'Chụp sản phẩm', client_name: 'chị lan', work_type: 'photo', work_date: c.today, total_fee: 1_500_000, work_status: 'done' });
   const r = await c.get('/api/receivables');
   assert.equal(r.total, 3_500_000); assert.equal(r.overdue_total, 2_000_000);
   assert.equal(r.clients.length, 1);  // "Chị Lan" và "chị lan" là cùng một khách
@@ -167,7 +167,7 @@ test('dự báo không chia cho 0 khi chưa có chi tiêu', async () => {
   await c.post('/api/transactions', { kind: 'adjustment', amount: 1_000_000, account_id: cash });
   const f = await c.fc();
   assert.equal(f.runway_days, null); assert.equal(f.out_of_money_date, null);
-  assert.equal(f.safe_daily, Math.floor(1_000_000 / f.days_left_month));
+  assert.equal(f.safe_daily, Math.floor(1_000_000 / f.days_left_period));
 });
 
 test('ĐỒNG BỘ: máy tính và điện thoại cùng ghi vào một Sheet không làm mất hay nhân đôi dữ liệu', async () => {
@@ -179,7 +179,7 @@ test('ĐỒNG BỘ: máy tính và điện thoại cùng ghi vào một Sheet kh
   // điện thoại tải dữ liệu trước
   await phone.handle('GET', '/api/dashboard');
   // máy tính tạo show có cọc
-  const j = await pc.post('/api/jobs', { title: 'Show PC', work_type: 'video', work_date: pc.today, total_fee: 2_000_000, deposit: 500_000, deposit_account_id: cash });
+  const j = await pc.post('/api/jobs', { title: 'Show PC', work_type: 'video', work_date: pc.today, total_fee: 2_000_000, deposit: 500_000, deposit_account_id: cash, work_status: 'done' });
   // điện thoại (đang giữ dữ liệu cũ) ghi nhận khách trả thêm → phải thấy show của máy tính, không đè mất
   const after = await phone.handle('POST', `/api/jobs/${j.id}/payments`, { amount: 700_000, account_id: cash });
   assert.equal(after.received, 1_200_000); assert.equal(after.outstanding, 800_000);

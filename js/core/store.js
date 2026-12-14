@@ -18,9 +18,10 @@ export class MemoryStore {
     for (const t of TABLES) this.sheets[t] = [SCHEMA[t].slice()];
     this.commits = 0;
   }
-  async load() {
+  async load({ skip = [] } = {}) {
     const out = {};
     for (const t of TABLES) {
+      if (skip.includes(t)) continue;
       const [header, ...rows] = this.sheets[t];
       out[t] = rows.map(r => Object.fromEntries(header.map((h, i) => [h, r[i] ?? null])));
     }
@@ -136,12 +137,14 @@ export class SheetsStore {
     if (requests.length) await this.req(`${SHEETS}/${this.id}:batchUpdate`, { method: 'POST', body: { requests } });
   }
 
-  async load() {
-    const ranges = TABLES.map(t => `ranges=${encodeURIComponent(t)}`).join('&');
+  /** skip: các bảng không cần tải (vd. audit_log, chỉ ghi thêm, giao diện không đọc). */
+  async load({ skip = [] } = {}) {
+    const tables = TABLES.filter(t => !skip.includes(t));
+    const ranges = tables.map(t => `ranges=${encodeURIComponent(t)}`).join('&');
     const res = await this.req(`${SHEETS}/${this.id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE&majorDimension=ROWS`);
     const out = {};
     res.valueRanges.forEach((vr, i) => {
-      const t = TABLES[i];
+      const t = tables[i];
       const [header = [], ...rows] = vr.values || [];
       this.headers[t] = header.map(String);
       out[t] = rows.map(r => Object.fromEntries(this.headers[t].map((h, j) => [h, r[j] ?? null])));
@@ -218,6 +221,10 @@ export class SheetsStore {
 }
 
 // ======================= phiên dữ liệu =======================
+// Nhật ký thao tác (audit_log) chỉ được ghi thêm và chiếm gần nửa dung lượng sau vài năm dùng,
+// nên lượt tải thường (mỗi lần mở app, mỗi lần lưu) bỏ qua nó. Xuất JSON và khôi phục vẫn tải đủ.
+export const LIGHT_SKIP = ['audit_log'];
+
 export class DataSession {
   constructor(store) {
     this.store = store;
@@ -230,7 +237,7 @@ export class DataSession {
   }
 
   async refresh() {
-    this.db = new DB(await this.store.load());
+    this.db = new DB(await this.store.load({ skip: LIGHT_SKIP }));
     this.loadedAt = Date.now();
     return this.db;
   }
@@ -245,7 +252,7 @@ export class DataSession {
   backgroundRefresh() {
     if (this.bg || !this.loadedAt) return this.bg;
     const gen = this.gen;
-    this.bg = this.store.load().then(data => {
+    this.bg = this.store.load({ skip: LIGHT_SKIP }).then(data => {
       if (gen !== this.gen) return;  // vừa có lần ghi trong lúc tải: dữ liệu tải về đã cũ
       const before = DataSession.fingerprint(this.db);
       this.db = new DB(data);
@@ -254,6 +261,9 @@ export class DataSession {
     }).catch(() => { }).finally(() => { this.bg = null; });
     return this.bg;
   }
+
+  /** Tải đủ mọi bảng (kể cả nhật ký) — dùng khi xuất toàn bộ dữ liệu. */
+  async full() { return new DB(await this.store.load()); }
 
   /** Đọc: trả ngay dữ liệu đang có; nếu đã cũ hơn maxAgeMs thì lấy bản mới ở nền.
    *  Chỉ chờ mạng ở lần đọc đầu tiên. */

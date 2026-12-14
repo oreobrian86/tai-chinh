@@ -168,7 +168,7 @@ function shell() {
       : `<button class="tab-add" data-add aria-label="Thêm nhanh"><span>${icon('plus')}</span></button>`).join('')}</nav>
     <button class="fab" data-add>${icon('plus')}Thêm nhanh</button>
   </div>`;
-  on(app, 'click', '[data-add]', () => openQuickAdd());
+  on(app, 'click', '.tabbar [data-add], .fab[data-add]', () => openQuickAdd());  // chỉ nút của khung app; nút trong trang tự xử lý
   on(app, 'click', '[data-eye]', () => togglePrivacy());
   on(app, 'click', '[data-lock]', () => lockNow());
   on(app, 'click', '[data-more]', () => sheet('Mục khác', `<nav class="list more-menu">

@@ -2,7 +2,7 @@ import { del, get, patch, post } from '../api.js';
 import { openCancelForm, openJobForm, openPaymentForm, openTxEditor } from '../forms.js';
 import { busy, confirmDialog, empty, icon, options, sheet, toast, toastErr } from '../ui.js';
 import {
-  $, dmy, h, JOB_STATUS, money, monthEnd, monthStart, niceDate, on, payChip, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
+  $, applyDynamic, dmy, h, JOB_STATUS, searchBox, money, monthEnd, monthStart, niceDate, on, payChip, SESSION_KINDS, short, today, WORK_ICONS, WORK_TYPES,
 } from '../util.js';
 import { renderMoneyForm } from '../forms.js';
 import { changed } from '../state.js';
@@ -25,12 +25,7 @@ export async function incomeView(root, params) {
   if (sub === 'draft') { filter = { month: '', status: '', q: '', draft: true }; sub = 'jobs'; params = []; }
   if (sub === 'receivables') return receivablesView(root);
   if (sub === 'other') return otherIncomeView(root);
-  const qs = new URLSearchParams();
-  if (filter.month) { qs.set('from', filter.month + '-01'); qs.set('to', monthEnd(filter.month + '-01')); }
-  if (filter.status) qs.set('status', filter.status);
-  if (filter.q) qs.set('q', filter.q);
-  if (filter.draft) qs.set('draft', '1');
-  const data = await get('/api/jobs?' + qs);
+  const data = await get('/api/jobs?' + jobsQuery());
   root.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Thu nhập</h1><p class="muted">Mỗi show ghi một lần. Tiền khách trả từng đợt chỉ làm giảm công nợ.</p></div>
       <button class="btn primary" data-new>${icon('plus')}Show mới</button></div>
@@ -43,20 +38,38 @@ export async function incomeView(root, params) {
         <input class="input w-grow" name="q" value="${h(filter.q)}" placeholder="Tìm theo tên show hoặc khách" aria-label="Tìm">
         <button class="btn sm ghost" data-all>${filter.month ? 'Xem mọi tháng' : 'Chỉ tháng này'}</button>
       </div>
-      <div class="stats mt">
-        <div class="stat"><div class="k">Tổng tiền công</div><div class="stat-v">${money(data.totals.fee)}</div></div>
-        <div class="stat"><div class="k">Đã nhận</div><div class="stat-v pos">${money(data.totals.received)}</div></div>
-        <div class="stat"><div class="k">Công nợ (show đã làm xong)</div><div class="stat-v">${money(data.totals.receivable)}</div></div>
-        <div class="stat"><div class="k">Dự kiến (show chưa làm)</div><div class="stat-v">${money(data.totals.pending)}</div><div class="n">${data.items.length} show</div></div>
-      </div>
-      <div class="list mt">${data.items.length ? data.items.map(jobItem).join('') : empty('🎬', 'Chưa có show nào trong khoảng này.', '<button class="btn" data-new>Thêm show đầu tiên</button>')}</div>
+      <div class="jobs-body">${jobsBody(data)}</div>
     </section></div>`;
   on(root, 'click', '[data-new]', () => openJobForm());
-  $('[name=month]', root).addEventListener('change', e => { filter.draft = false; filter.month = e.target.value; incomeView(root, params); });
-  $('[name=status]', root).addEventListener('change', e => { filter.draft = false; filter.status = e.target.value; incomeView(root, params); });
-  let t; $('[name=q]', root).addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { filter.draft = false; filter.q = e.target.value; incomeView(root, params).then(() => { const q = $('[name=q]', root); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); });
+  // Đổi bộ lọc / gõ tìm: chỉ vẽ lại phần danh sách, ô nhập giữ nguyên (không mất chữ đang gõ có dấu).
+  let seq = 0;
+  const refresh = async () => {
+    const my = ++seq;
+    const d = await get('/api/jobs?' + jobsQuery());
+    if (my === seq) { $('.jobs-body', root).innerHTML = jobsBody(d); applyDynamic(root); }
+  };
+  $('[name=month]', root).addEventListener('change', e => { filter.draft = false; filter.month = e.target.value; $('[data-all]', root).textContent = filter.month ? 'Xem mọi tháng' : 'Chỉ tháng này'; refresh().catch(toastErr); });
+  $('[name=status]', root).addEventListener('change', e => { filter.draft = false; filter.status = e.target.value; refresh().catch(toastErr); });
+  searchBox($('[name=q]', root), v => { filter.draft = false; filter.q = v; refresh().catch(toastErr); });
   $('[data-all]', root).addEventListener('click', () => { filter.month = filter.month ? '' : today().slice(0, 7); incomeView(root, params); });
 }
+
+function jobsQuery() {
+  const qs = new URLSearchParams();
+  if (filter.month) { qs.set('from', filter.month + '-01'); qs.set('to', monthEnd(filter.month + '-01')); }
+  if (filter.status) qs.set('status', filter.status);
+  if (filter.q) qs.set('q', filter.q);
+  if (filter.draft) qs.set('draft', '1');
+  return qs;
+}
+
+const jobsBody = data => `<div class="stats mt">
+    <div class="stat"><div class="k">Tổng tiền công</div><div class="stat-v">${money(data.totals.fee)}</div></div>
+    <div class="stat"><div class="k">Đã nhận</div><div class="stat-v pos">${money(data.totals.received)}</div></div>
+    <div class="stat"><div class="k">Công nợ (show đã làm xong)</div><div class="stat-v">${money(data.totals.receivable)}</div></div>
+    <div class="stat"><div class="k">Dự kiến (show chưa làm)</div><div class="stat-v">${money(data.totals.pending)}</div><div class="n">${data.items.length} show</div></div>
+  </div>
+  <div class="list mt">${data.items.length ? data.items.map(jobItem).join('') : empty('🎬', 'Chưa có show nào khớp bộ lọc.', '<button class="btn" data-new>Thêm show</button>')}</div>`;
 
 async function receivablesView(root) {
   const r = await get('/api/receivables');

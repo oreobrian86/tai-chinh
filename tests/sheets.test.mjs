@@ -60,7 +60,7 @@ test('đồng bộ 2 thiết bị qua Sheets: cùng ghi, không mất, không nh
   const phone = await device(g);
   const cash = (await pc.call('GET', '/api/accounts'))[0].id;
   await phone.call('GET', '/api/dashboard');
-  const j = await pc.call('POST', '/api/jobs', { title: 'Show', work_type: 'video', work_date: TODAY, total_fee: 2_000_000, deposit: 500_000, deposit_account_id: cash });
+  const j = await pc.call('POST', '/api/jobs', { title: 'Show', work_type: 'video', work_date: TODAY, total_fee: 2_000_000, deposit: 500_000, deposit_account_id: cash, work_status: 'done' });
   const p = await phone.call('POST', `/api/jobs/${j.id}/payments`, { amount: 700_000, account_id: cash });
   assert.equal(p.outstanding, 800_000);
   await Promise.all([

@@ -551,12 +551,13 @@ export function saveObligation(tx, db, data, id = null) {
     const set = {};
     for (const f of ['name', 'amount', 'due_date', 'recurrence', 'category_id', 'note', 'kind', 'provider']) if (d[f] != null) set[f] = d[f];
     set.installments = d.installments; set.installment_no = d.installment_no;
+    if (d.due_date && d.due_date !== cur.due_date) set.due_day = Number(d.due_date.slice(8));
     tx.update('obligations', id, set);
   } else {
     const d = normObligation(data);
     id = tx.insert('obligations', { name: d.name, amount: d.amount, due_date: d.due_date, recurrence: d.recurrence || 'none',
       category_id: d.category_id ?? null, note: d.note ?? null, kind: d.kind, provider: d.provider ?? null,
-      installments: d.installments, installment_no: d.installment_no }).id;
+      installments: d.installments, installment_no: d.installment_no, due_day: Number(d.due_date.slice(8)) }).id;
   }
   tx.audit('obligation', id, 'save', data);
   return fe.stripPriv(db.get('obligations', id));
@@ -572,7 +573,7 @@ export function payObligation(tx, db, id, data, today) {
   let nextId = null;
   const more = o.kind === 'debt' ? (o.installment_no || 1) < (o.installments || 1) : o.recurrence === 'monthly' || o.recurrence === 'yearly';
   if (more) {
-    nextId = tx.insert('obligations', { name: o.name, amount: o.amount, due_date: fe.addMonths(o.due_date, o.recurrence === 'yearly' ? 12 : 1),
+    nextId = tx.insert('obligations', { name: o.name, amount: o.amount, due_date: fe.nextDue(o), due_day: o.due_day || Number(o.due_date.slice(8)),
       recurrence: o.recurrence, category_id: o.category_id, note: o.note, kind: o.kind, provider: o.provider,
       installments: o.installments, installment_no: o.kind === 'debt' ? (o.installment_no || 1) + 1 : null }).id;
   }
@@ -582,9 +583,9 @@ export function payObligation(tx, db, id, data, today) {
 /** Tổng hợp: chi cố định mỗi tháng, nợ trả góp còn lại theo nơi cho vay, khoản sắp/đã quá hạn. */
 export function obligationSummary(db, today) {
   const unpaid = db.live('obligations').filter(o => !o.paid_transaction_id);
-  const kind = o => o.kind || (o.recurrence === 'monthly' ? 'bill' : 'once');
+  const kind = fe.oblKind;
   const bills = unpaid.filter(o => kind(o) === 'bill' && (o.recurrence === 'monthly' || o.recurrence === 'yearly'));
-  const fixed_monthly = bills.reduce((a, o) => a + (o.recurrence === 'yearly' ? Math.round(o.amount / 12) : o.amount), 0);
+  const fixed_monthly = fe.fixedMonthly(db);
   const debts = new Map();
   for (const o of unpaid.filter(o => kind(o) === 'debt')) {
     const left = (o.installments || 1) - (o.installment_no || 1) + 1;

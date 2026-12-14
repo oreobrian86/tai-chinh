@@ -539,3 +539,17 @@ a.fig:hover .k { color: var(--ink); text-decoration: underline; }
 .item .v .row { flex-direction: column; align-items: flex-end; gap: 4px; }
 .item .v .row .btn { margin-top: 0; }
 .item .v .chip { white-space: normal; display: inline-block; max-width: 44vw; text-align: right; }
+
+/* ---- 12/2026: tối ưu điện thoại ---- */
+.ev-count { display: none; }
+.cal-agenda .day-head.past { opacity: .6; }
+.input[type=month] { min-width: 10.5em; }
+@media (max-width: 860px) {
+  .item .t, .item .s { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .cal .day { position: relative; }
+  .ev-count { display: block; position: absolute; top: 4px; right: 5px; font-size: 10.5px; font-weight: 700; color: var(--ink-2); }
+  .cal .ev { height: 4px; margin-top: 2px; }
+  .chart text { font-size: 12px; }
+  .chart .lbl { font-size: 12.5px; }
+  .w-auto.input[type=month] { flex: 1 1 100%; }
+}

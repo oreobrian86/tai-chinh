@@ -45,10 +45,15 @@ export async function calendarView(root) {
       const cls = ['day', d.slice(0, 7) !== cursor.slice(0, 7) ? 'out' : '', d === t ? 'today' : '', offs.has(d) ? 'off' : '', conflictDays.has(d) ? 'conflict' : ''].join(' ');
       cells.push(`<button class="${cls}" data-day="${d}" aria-label="${h(niceDate(d))}, ${ss.length} việc">
         <span class="dn">${Number(d.slice(8))}</span>
-        ${ss.slice(0, 3).map(s => `<span class="ev ${s.kind} ${s.work_status === 'cancelled' ? 'cancelled' : ''}${s.draft ? ' draft' : ''}">${h(evLabel(s))}</span>`).join('')}
+        ${ss.length ? `<span class="ev-count">${ss.length}</span>` : ''}${ss.slice(0, 3).map(s => `<span class="ev ${s.kind} ${s.work_status === 'cancelled' ? 'cancelled' : ''}${s.draft ? ' draft' : ''}">${h(evLabel(s))}</span>`).join('')}
         ${ss.length > 3 ? `<span class="faint small">+${ss.length - 3}</span>` : ''}</button>`);
     }
-    body = `<div class="cal">${DOWS.map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>`;
+    // Điện thoại: ô lịch quá nhỏ để ghi tên show, nên thêm danh sách việc trong tháng ngay bên dưới.
+    const mdays = Object.keys(byDay).filter(d => d.slice(0, 7) === cursor.slice(0, 7)).sort();
+    const agenda = mdays.length ? `<div class="list">${mdays.map(d => `<div class="day-head${d < t ? ' past' : ''}"><span>${h(niceDate(d))}</span><span>${offs.has(d) ? 'Ngày nghỉ' : ''}</span></div>
+      ${byDay[d].map(sessionItem(conflictIds)).join('')}`).join('')}</div>` : '<p class="muted small">Tháng này chưa có lịch làm việc.</p>';
+    body = `<div class="cal">${DOWS.map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
+      <section class="panel mt show-m cal-agenda"><div class="panel-head"><h2>Việc trong tháng</h2></div>${agenda}</section>`;
   } else if (mode === 'week') {
     const cols = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {

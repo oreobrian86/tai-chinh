@@ -4,7 +4,7 @@ import { openQuickAdd, openTxEditor } from '../forms.js';
 import { accountOptions, changed, expenseCats, state } from '../state.js';
 import { busy, confirmDialog, empty, field, formData, icon, options, sheet, showErrors, toast, toastErr } from '../ui.js';
 import {
-  $, $$, addDays, dmy, formatMoneyInput, h, iso, money, monthEnd, niceDate, on, parseISO, parseMoney, short, today, TX_KINDS,
+  $, $$, addDays, applyDynamic, dmy, formatMoneyInput, h, iso, money, monthEnd, niceDate, on, parseISO, parseMoney, searchBox, short, today, TX_KINDS,
 } from '../util.js';
 
 const tabs = a => `<div class="seg">
@@ -33,14 +33,6 @@ export async function expensesView(root, params) {
   const todayTotal = dmap[t] || 0;
   const weekTotal = weekSum.reduce((a, b) => a + b.total, 0);
   const passed = t.slice(0, 7) === f.month ? Number(t.slice(8)) : days.length;
-  // nhóm theo ngày
-  const groups = [];
-  for (const tx of list.items) {
-    let g = groups[groups.length - 1];
-    if (!g || g.date !== tx.date) { g = { date: tx.date, items: [], spent: 0 }; groups.push(g); }
-    g.items.push(tx);
-    if (tx.kind === 'expense') g.spent += tx.amount;
-  }
   root.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Chi tiêu</h1><p class="muted">Bấm vào một dòng để sửa hoặc xóa.</p></div>
       <button class="btn primary" data-add>${icon('plus')}Thêm khoản chi</button></div>
@@ -63,14 +55,39 @@ export async function expensesView(root, params) {
         <select class="input w-auto" name="account_id" aria-label="Tài khoản">${options([['', 'Mọi tài khoản'], ...state.accounts.map(a => [a.id, a.name])], f.account_id)}</select>
         <input class="input w-grow" name="q" value="${h(f.q)}" placeholder="Tìm nội dung, ghi chú" aria-label="Tìm">
       </div>
-      <div class="list">${groups.length ? groups.map(g => `<div class="day-head"><span>${h(niceDate(g.date))}</span><span class="num">${g.spent ? '−' + short(g.spent) : ''}</span></div>
-        ${g.items.map(txItem).join('')}`).join('') : empty('🧾', 'Không có giao dịch nào khớp bộ lọc.', '<button class="btn" data-add>Thêm khoản chi</button>')}</div>
+      <div class="list tx-list">${txGroupsHtml(list.items)}</div>
     </section></div>`;
   const rerender = () => expensesView(root, params);
-  $$('select, input[type=month]', root).forEach(el => el.addEventListener('change', () => { f[el.name] = el.value; rerender(); }));
-  let tm; $('[name=q]', root).addEventListener('input', e => { clearTimeout(tm); tm = setTimeout(() => { f.q = e.target.value; rerender().then(() => { const q = $('[name=q]', root); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); });
+  // Đổi tháng: vẽ lại cả trang. Đổi loại/danh mục/tài khoản hoặc gõ tìm: chỉ vẽ lại danh sách.
+  let items = list.items, seq = 0;
+  const refreshList = async () => {
+    const my = ++seq;
+    const q = new URLSearchParams({ from, to, limit: 1000 });
+    ['category_id', 'account_id', 'kind', 'q'].forEach(k => f[k] && q.set(k, f[k]));
+    const r = await get('/api/transactions?' + q);
+    if (my !== seq) return;
+    items = r.items;
+    $('.tx-list', root).innerHTML = txGroupsHtml(items);
+    applyDynamic(root);
+  };
+  $('input[type=month]', root).addEventListener('change', e => { f.month = e.target.value || today().slice(0, 7); rerender(); });
+  $$('select', root).forEach(el => el.addEventListener('change', () => { f[el.name] = el.value; refreshList().catch(toastErr); }));
+  searchBox($('[name=q]', root), v => { f.q = v; refreshList().catch(toastErr); });
   on(root, 'click', '[data-add]', () => openQuickAdd('expense'));
-  on(root, 'click', '[data-tx]', (e, el) => txDetail(list.items.find(x => x.id === el.dataset.tx)));
+  on(root, 'click', '[data-tx]', (e, el) => txDetail(items.find(x => x.id === el.dataset.tx)));
+  on(root, 'keydown', '[data-tx]', (e, el) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); txDetail(items.find(x => x.id === el.dataset.tx)); } });
+}
+
+function txGroupsHtml(items) {
+  const groups = [];
+  for (const tx of items) {
+    let g = groups[groups.length - 1];
+    if (!g || g.date !== tx.date) { g = { date: tx.date, items: [], spent: 0 }; groups.push(g); }
+    g.items.push(tx);
+    if (tx.kind === 'expense') g.spent += tx.amount;
+  }
+  return groups.length ? groups.map(g => `<div class="day-head"><span>${h(niceDate(g.date))}</span><span class="num">${g.spent ? '−' + short(g.spent) : ''}</span></div>
+    ${g.items.map(txItem).join('')}`).join('') : empty('🧾', 'Không có giao dịch nào khớp bộ lọc.', '<button class="btn" data-add>Thêm khoản chi</button>');
 }
 
 export function txItem(tx) {

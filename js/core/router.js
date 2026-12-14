@@ -12,6 +12,8 @@ import { applyImport, desiredEvents, IMPORT_FUTURE_DAYS, IMPORT_PAST_DAYS } from
 const pad = n => String(n).padStart(2, '0');
 export const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const clone = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+// "Giao dịch" giả để chạy thử applyImport mà không ghi gì.
+const DRY_TX = { insert: () => ({ id: 'dry' }), update() { }, softDelete() { }, audit() { } };
 const checkDates = (...ds) => ds.forEach(d => { if (!fe.isValidDate(d)) throw new AppError(422, 'bad_date', 'Ngày không hợp lệ (YYYY-MM-DD).'); });
 
 export class Api {
@@ -48,6 +50,9 @@ export class Api {
 
   // tiện ích
   read() { return this.s.read(); }
+  /** Dữ liệu đủ mới (dưới 1 phút) thì dùng luôn, cũ hơn thì tải lại. */
+  async fresh(maxAgeMs = 60_000) { return this.s.loadedAt && Date.now() - this.s.loadedAt < maxAgeMs ? this.s.db : this.s.refresh(); }
+  withSync(st) { if (this.lastSync && (!st.gcal_last_sync || this.lastSync > st.gcal_last_sync)) st.gcal_last_sync = this.lastSync; return st; }
   write(fn) { return this.s.mutate(fn); }
 
   build() {
@@ -58,7 +63,7 @@ export class Api {
     // ---------- khởi tạo & cài đặt ----------
     on('GET', '/api/state', R((c, db) => ({ setup_needed: sv.needsSetup(db), settings: sv.getSettings(db) })));
     on('POST', '/api/setup', W((c, tx, db) => { if (!sv.needsSetup(db)) return { ok: true, already: true }; sv.initialSetup(tx); return { ok: true }; }));
-    on('GET', '/api/settings', R((c, db) => sv.getSettings(db)));
+    on('GET', '/api/settings', R((c, db) => this.withSync(sv.getSettings(db))));
     on('PUT', '/api/settings', W((c, tx, db) => sv.updateSettings(tx, db, c.body)), S.Settings);
 
     // ---------- tổng quan ----------
@@ -220,8 +225,8 @@ export class Api {
       filename: `giao-dich-${today}.csv`, mime: 'text/csv;charset=utf-8', content: rp.toCsv(rp.transactionsTable(db, q.from, q.to)) } })));
     on('GET', '/api/export/report.csv', R((c, db) => ({ __download: {
       filename: `bao-cao-${c.today}.csv`, mime: 'text/csv;charset=utf-8', content: rp.toCsv(rp.reportTable(rp.monthlyReport(db, months(c), c.today))) } })));
-    on('GET', '/api/export/all.json', R((c, db) => ({ __download: {
-      filename: `toan-bo-du-lieu-${c.today}.json`, mime: 'application/json', content: JSON.stringify(rp.exportAll(db), null, 1) } })));
+    on('GET', '/api/export/all.json', async c => { const db = await this.s.full(); return { __download: {
+      filename: `toan-bo-du-lieu-${c.today}.json`, mime: 'application/json', content: JSON.stringify(rp.exportAll(db), null, 1) } }; });
 
     // ---------- Google Calendar (hai chiều) ----------
     const needCal = () => { if (!this.calendar) throw new AppError(400, 'demo', 'Chế độ dùng thử không đồng bộ Google Calendar.'); };
@@ -249,25 +254,34 @@ export class Api {
         try { for (const [k, v] of await this.calendar.listTasks(from, to)) fetched.set(k, v); }
         catch (e) { if (e.code === 'google_auth') throw e; tasksError = e.message; }
       }
-      const stats = await this.write((tx, db) => applyImport(tx, db, fetched, { from, to, keyword: st.gcal_import_keyword }));
+      // Chạy thử trên dữ liệu đang có: nếu không có gì thay đổi thì khỏi ghi (khỏi tải lại cả Sheet).
+      const opts = { from, to, keyword: st.gcal_import_keyword };
+      const probe = applyImport(DRY_TX, await this.fresh(), fetched, opts);
+      const stats = probe.added + probe.changed + probe.removed
+        ? await this.write((tx, db) => applyImport(tx, db, fetched, opts)) : probe;
       return tasksError ? { ...stats, tasks_error: tasksError } : stats;
     };
     // Đẩy lên: lịch làm việc → lịch riêng do app tạo.
     const push = async st => {
-      const db = await this.s.refresh();
+      const db = await this.fresh();
       const calId = await this.calendar.ensureCalendar(st.gcal_calendar_id);
       const stats = await this.calendar.sync(calId, desiredEvents(db, { includeFee: !!st.gcal_include_fee, appUrl: this.appUrl }));
       return { ...stats, calendar_id: calId };
     };
     const syncCal = async ({ forcePush = false } = {}) => {
       needCal();
-      const st = sv.getSettings(await this.s.refresh());
+      const st = sv.getSettings(await this.fresh());
       let out = {};
       const canRead = !this.calendar.canRead || this.calendar.canRead();
       if (st.gcal_import && canRead) out.imported = await pull(st);
       if (st.gcal_enabled || forcePush) out = { ...out, ...(await push(st)) };
-      await this.write((tx, d) => sv.updateSettings(tx, d, { ...(out.calendar_id ? { gcal_enabled: true, gcal_calendar_id: out.calendar_id } : {}),
-        gcal_last_sync: new Date().toISOString() }));
+      // Mốc "đồng bộ gần nhất" giữ trong bộ nhớ; chỉ ghi lên Sheet khi đổi lịch hoặc đã hơn 30 phút (đỡ một lần ghi mỗi 5 phút).
+      const now = new Date().toISOString();
+      this.lastSync = now;
+      const calChanged = out.calendar_id && (out.calendar_id !== st.gcal_calendar_id || !st.gcal_enabled);
+      if (calChanged || !st.gcal_last_sync || Date.now() - Date.parse(st.gcal_last_sync) > 30 * 60_000) {
+        await this.write((tx, d) => sv.updateSettings(tx, d, { ...(calChanged ? { gcal_enabled: true, gcal_calendar_id: out.calendar_id } : {}), gcal_last_sync: now }));
+      }
       return out;
     };
     on('POST', '/api/gcal/enable', () => syncCal({ forcePush: true }));
@@ -290,7 +304,7 @@ export class Api {
       const st0 = sv.getSettings(await this.read());
       if (!(patch.gcal_read_ids || st0.gcal_read_ids)?.length) patch.gcal_read_ids = [await primaryId()];
       await this.write((tx, db) => sv.updateSettings(tx, db, patch));
-      const imported = await pull(sv.getSettings(await this.s.refresh()));
+      const imported = await pull(sv.getSettings(await this.fresh()));
       await this.write((tx, d) => sv.updateSettings(tx, d, { gcal_last_sync: new Date().toISOString() }));
       return { imported };
     });

@@ -49,7 +49,7 @@ export class Backups {
     const clean = {};
     for (const t of TABLES) clean[t] = (data[t] || []).filter(r => r && typeof r === 'object').map(r => normalize(t, r));
     if (!clean.accounts.length && !clean.transactions.length) throw new AppError(422, 'empty', 'Bản sao lưu không có dữ liệu.');
-    const current = await this.session.refresh();
+    const current = await this.session.full();  // đủ mọi bảng, để xóa sạch dòng cũ khi ghi đè
     const oldCounts = Object.fromEntries(TABLES.map(t => [t, current.all(t).length]));
     const safety = await this.store.backup('truoc-khi-khoi-phuc');
     await this.store.replaceAll(clean, oldCounts);
